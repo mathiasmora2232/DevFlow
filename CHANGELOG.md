@@ -4,6 +4,10 @@
 
 ### Added
 
+- Multi-agent orchestration MVP (`devflow agentes`, `devflow delegar`, `devflow orquestar`): Claude Code, Codex and OpenAI-compatible (Ollama…) providers called through their official CLIs/endpoints with the user's own session; base model plans, asks and dispatches; one git worktree/branch per task; DevFlow-run verification; evidence by origin; run records in `ops/agent-runs/`; StellarCode Kanban/evidence/agent-run linkage. See `docs/AGENT_ORCHESTRATION.md`.
+- `.devflow.yml` `agents` policy section (allowed providers, base override, default verify, routing).
+- `devflow skills instalar` publishes DevFlow skills for Claude Code discovery; new `orquestar` skill.
+
 - `devflow stellar-login`: StellarCode login through the web approval flow (Google sign-in supported) with an agent-friendly two-step mode (`--no-wait --json`, then `--wait`); token stored in `~/.devflow/stellar.env` (0600), compatible with StellarCode Studio `npm run devflow:login`.
 - `devflow stellar-auth`, `devflow stellar-logout` and `devflow inicio` (session bootstrap, `--install-hook` for a Claude Code SessionStart hook).
 - StellarCode token resolution now falls back to the local login store after `token_env`, `STELLARCODE_TOKEN` and `STELLAR_MCP_TOKEN`.

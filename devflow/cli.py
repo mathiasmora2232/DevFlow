@@ -28,6 +28,7 @@ from .trace import ensure_ops, sync_trace, next_work_id, add_work
 from .stellar import (StellarError, adopt_project, bind_project, call_tool as stellar_call_tool, capability_matrix, choose_next_task, discovery_sync_plan, list_tools as stellar_list_tools, stellar_config, sync_discovery, write_stellar_snapshot)
 from .stellar_auth import (StellarAuthError, api_base_from_mcp_url, auth_status, clear_credentials, default_urls, load_pending, public_ticket, start_login, wait_for_approval)
 from .utils import slugify
+from .agents.cli import register as register_agent_commands
 
 ALIASES = {
     "/nuevo-proyecto": "nuevo-proyecto", "init": "nuevo-proyecto",
@@ -60,6 +61,10 @@ ALIASES = {
     "/logout": "stellar-logout", "logout": "stellar-logout",
     "/stellar-auth": "stellar-auth", "whoami": "stellar-auth",
     "/inicio": "inicio", "start": "inicio",
+    "/agentes": "agentes", "agents": "agentes",
+    "/delegar": "delegar", "delegate": "delegar",
+    "/orquestar": "orquestar", "orchestrate": "orquestar",
+    "/skills": "skills",
 }
 
 
@@ -933,6 +938,20 @@ def cmd_inicio(args) -> int:
     return 0
 
 
+def cmd_skills(args) -> int:
+    from .skills_install import install_skills, list_skills
+    if args.action == "list":
+        for name, desc in list_skills():
+            print(f"{name:<22} {desc}")
+        return 0
+    dest = (Path.home() / ".claude" / "skills") if args.scope == "user" else _target(args.target) / ".claude" / "skills"
+    res = install_skills(dest)
+    print(f"Skills DevFlow en {dest}: {len(res['installed'])} instaladas/actualizadas, {len(res['removed'])} obsoletas quitadas.")
+    if res["skipped"]:
+        print(f"Omitidas (carpeta del usuario con el mismo nombre): {', '.join(res['skipped'])}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="devflow", description="DevFlow Core CLI")
     p.add_argument("--version", action="version", version=f"devflow {__version__}")
@@ -995,6 +1014,12 @@ def build_parser() -> argparse.ArgumentParser:
     ini.add_argument("--install-hook", action="store_true", help="Instala el SessionStart hook en .claude/settings.json del target")
     ini.set_defaults(func=cmd_inicio)
     st = sub.add_parser("estado", help="Resumen de estado"); st.add_argument("--target", default="."); st.set_defaults(func=cmd_status)
+    register_agent_commands(sub)
+    sk = sub.add_parser("skills", help="Lista o instala las skills DevFlow para Claude Code (.claude/skills)")
+    sk.add_argument("action", nargs="?", choices=["list", "instalar"], default="list")
+    sk.add_argument("--scope", choices=["project", "user"], default="project", help="project: <target>/.claude/skills · user: ~/.claude/skills")
+    sk.add_argument("--target", default=".")
+    sk.set_defaults(func=cmd_skills)
     return p
 
 

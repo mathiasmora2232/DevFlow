@@ -12,7 +12,9 @@ description: Enruta comandos e intención hacia el skill canónico correcto.
 3. Si varias skills aplican, selecciona una primaria y encadena solo las necesarias.
 4. Al iniciar trabajo en un proyecto gestionado, ejecuta `devflow inicio`; si reporta `Auth: sin sesión` o un comando StellarCode falla por token, aplica `stellar-login` antes de continuar.
 5. Intenciones como "conectar", "loguear", "iniciar sesión", "login MCP/Stellar" → `stellar-login`.
-6. No ejecutes deploy, migraciones destructivas o carga productiva como efecto secundario de una consulta.
+6. Intenciones como "orquesta", "reparte entre agentes", "delega a Codex/Claude/modelo local", "configura agentes", "modelo base" → `orquestar`.
+7. Si eres un agente de código, ejecuta los comandos CLI con `--json` cuando existan y trata su salida como evidencia; no reinterpretes estados (`agent_claimed` ≠ verificado).
+8. No ejecutes deploy, migraciones destructivas o carga productiva como efecto secundario de una consulta.
 
 ## Reglas compartidas
 

@@ -225,6 +225,7 @@ def capability_matrix(tool_names: list[str] | set[str]) -> dict[str, dict[str, A
         "stack": {"state": state({"sync_stack"}, {"add_project_evidence"}), "required": ["sync_stack"]},
         "audits": {"state": state({"sync_audit_bundle"}, {"add_project_evidence"}), "required": ["sync_audit_bundle"]},
         "infrastructure": {"state": state({"sync_infrastructure"}, {"add_project_evidence"}), "required": ["sync_infrastructure"]},
+        "agent_runs": {"state": state({"start_agent_run", "record_agent_task", "complete_agent_run"}, {"add_project_evidence"}), "required": ["start_agent_run", "record_agent_task", "complete_agent_run", "list_agent_runs"]},
         "time_tracking": {"state": state({"start_time", "stop_time", "create_time_entry", "list_time_entries"}), "required": ["start_time", "stop_time", "create_time_entry", "list_time_entries"]},
     }
 

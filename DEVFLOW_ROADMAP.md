@@ -185,6 +185,7 @@ DevFlow debe:
 | Project discovery/adoption | 🚧 Core implementado | v0.5.1: snapshot + stack/config/infra + CLI |
 | StellarCode audit/stack/infra sync | 🚧 Bridge implementado | v2 usa Evidence; bundles estructurados esperan MCP v3 |
 | Time tracking core + MCP | 🚧 CLI/contrato listo | Studio tiene time nativo; MCP aún no expone time tools |
+| Agent orchestration (multiagente) | 🚧 MVP implementado | v0.5.2: Claude Code/Codex/OpenAI-compat, worktrees, evidencia, StellarCode agent runs (MCP en rama sin desplegar) |
 | Deep framework analyzers | 📐 Diseñado | v0.6 |
 | GitHub/CI ingestion | ❌ Pendiente | v0.7 |
 | Cost analysis | ❌ Pendiente | futuro |

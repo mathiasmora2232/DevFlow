@@ -31,7 +31,7 @@ def default_profile_for_stage(stage: str | None) -> str:
 
 ALLOWED_TOP_LEVEL = {
     "version", "schema_version", "profile", "project", "providers", "gates",
-    "preferences", "stack", "commands", "audit", "approvals", "stellarcode", "trace",
+    "preferences", "stack", "commands", "audit", "approvals", "stellarcode", "trace", "agents",
 }
 
 
@@ -96,6 +96,16 @@ def validate_config(data: dict[str, Any]) -> list[dict[str, str]]:
             })
         if auth.get("mode") == "bearer" and not auth.get("token_env"):
             errors.append({"path": "stellarcode.auth.token_env", "message": "required for bearer auth"})
+
+    agents = data.get("agents", {})
+    if agents and not isinstance(agents, dict):
+        errors.append({"path": "agents", "message": "must be a mapping"})
+    elif agents:
+        for key in agents:
+            if key not in {"allowed", "base", "verify", "routing"}:
+                errors.append({"path": f"agents.{key}", "message": "unknown key (providers and credentials live in ~/.devflow/agents.yml)"})
+        if "allowed" in agents and not isinstance(agents["allowed"], list):
+            errors.append({"path": "agents.allowed", "message": "must be a list of provider ids"})
 
     gates = data.get("gates", {})
     if gates and not isinstance(gates, dict):
