@@ -183,8 +183,9 @@ DevFlow debe:
 | Sync/conflict/idempotency | ✅ Implementado | authority/conflicts/events/idempotency |
 | Quality gates/profiles | ✅ Implementado | deterministic gate engine |
 | Project discovery/adoption | 🚧 Core implementado | v0.5.1: snapshot + stack/config/infra + CLI |
-| StellarCode audit/stack/infra sync | 🚧 Bridge implementado | v2 usa Evidence; bundles estructurados esperan MCP v3 |
-| Time tracking core + MCP | 🚧 CLI/contrato listo | Studio tiene time nativo; MCP aún no expone time tools |
+| StellarCode audit/stack/infra sync | ✅ Nativo | MCP de producción expone sync_discovery_bundle/sync_audit_bundle/sync_stack/sync_infrastructure (verificado 2026-12-01) |
+| Time tracking core + MCP | ✅ Nativo | MCP de producción expone start_time/stop_time/create_time_entry/correct_time_entry/list_time_entries/get_time_summary (verificado 2026-12-01) |
+| Agent orchestration (multiagente) | 🚧 MVP implementado | v0.5.2: Claude Code/Codex/OpenAI-compat, worktrees, evidencia, StellarCode agent runs (MCP en rama sin desplegar) |
 | Deep framework analyzers | 📐 Diseñado | v0.6 |
 | GitHub/CI ingestion | ❌ Pendiente | v0.7 |
 | Cost analysis | ❌ Pendiente | futuro |
@@ -270,7 +271,8 @@ Leyenda:
 | Cloudflare | 📐 | ❌ | ❌ | ❌ | ❌ |
 | Docker live state | 📐 | ❌ | ❌ | ❌ | ❌ |
 | Kubernetes/k3s live state | 📐 | ❌ | ❌ | ❌ | ❌ |
-| Time tracking | ✅ | 🚧 MCP-only CLI | ❌ MCP tools | Studio nativo | 🚧 |\n| Cost analysis | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Time tracking | ✅ | ✅ MCP-only CLI | ✅ MCP tools | Studio nativo | ✅ |
+| Cost analysis | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Auto-remediation | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ---

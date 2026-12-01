@@ -2,6 +2,18 @@
 
 > Resumen corto. Para alcance global, fases, matriz de capacidades y Definition of Done, ver [`DEVFLOW_ROADMAP.md`](./DEVFLOW_ROADMAP.md).
 
+## v0.5.2 implemented — agent orchestration MVP
+
+- `devflow agentes`: agent providers in `~/.devflow/agents.yml` (Claude Code CLI, Codex CLI, OpenAI-compatible/Ollama, generic command); base-model rules (first = base, asks on additional providers); routing by task kind; `doctor`.
+- `devflow delegar` / `devflow orquestar`: base model plans (with clarification questions), tasks are assigned per capability, each runs in its own git worktree/branch, DevFlow commits, runs `--verify` and records evidence by origin (`git`, `devflow_verified`, `agent_claimed`).
+- Run records in `ops/agent-runs/<run>/run.json` + `summary.md`; secrets redacted.
+- StellarCode linkage: Kanban task per subtask with `assigned_agent`, status `pending → in_progress → review/blocked` (never `completed`), native `start_agent_run/record_agent_task/complete_agent_run` when available (StellarCode branch `feat/mcp-agent-runs`, not deployed), evidence fallback otherwise, `--sync` replay.
+- `.devflow.yml: agents` policy (allowed, base, verify, routing).
+- `devflow skills instalar`: publishes canonical skills to `.claude/skills/devflow-*`.
+- New skill `orquestar`; router/ejecutar route to it.
+- Distribution: release workflow on `v*` tags (GitHub Release with wheel+sdist, bundled skills, installers, SHA256SUMS, notes from CHANGELOG), `install.sh`/`install.ps1`, `devflow version --check`. See `docs/RELEASING.md`. No release has been published yet.
+- Not yet: conversational REPL, dynamic re-planning, assisted merge, DevFlow MCP server for delegation, cost budgets, streaming progress. Codex adapter is covered by unit tests only (CLI not installed on the dev machine).
+
 ## v0.5 implemented
 
 - 25 canonical skills.

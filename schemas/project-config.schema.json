@@ -21,6 +21,7 @@
     },
     "providers": {"type": "object"},
     "gates": {"type": "object"},
-    "stellarcode": {"type": "object"}
+    "stellarcode": {"type": "object"},
+    "agents": {"type": "object", "properties": {"allowed": {"type": "array", "items": {"type": "string"}}, "base": {"type": "string"}, "verify": {"type": "string"}, "routing": {"type": "object"}}, "additionalProperties": false}
   }
 }

@@ -34,6 +34,13 @@ Agent-specific continuation guidance lives in `docs/CLAUDE_HANDOFF.md`.
 - Do not silently resolve sync conflicts when authority is ambiguous.
 - Keep local/offline DevFlow functionality independent from MCP availability.
 
+## Using DevFlow from a coding agent
+
+- Start with `devflow inicio`; prefer `--json` output when a command offers it.
+- Install the skills where your client discovers them: `devflow skills instalar` (Claude Code → `.claude/skills/devflow-*`).
+- To hand work to another agent (Codex, Claude Code, a local model) use `devflow delegar` / `devflow orquestar` (skill `orquestar`, contract `docs/AGENT_ORCHESTRATION.md`). Each task runs in its own worktree; integration is a separate, user-approved step.
+- Report evidence by origin: `git` and `devflow_verified` are evidence; `agent_claimed` is not.
+
 ## Documentation discipline
 
 A capability is not implemented merely because a skill or design document exists.

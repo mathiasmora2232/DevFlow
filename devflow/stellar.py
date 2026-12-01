@@ -44,28 +44,23 @@ def stellar_token(stellar: dict[str, Any]) -> str:
     )
 
 
-async def _call_tool_async(url: str, token: str, tool: str, arguments: dict[str, Any], client_name: str) -> dict[str, Any]:
-    try:
-        from mcp import ClientSession
-        from mcp.client.streamable_http import streamablehttp_client
-    except ImportError as exc:
-        raise StellarError("Python package `mcp` is required. Reinstall DevFlow v0.4+ with `pip install -e .`.") from exc
+def is_rate_limited(exc: BaseException) -> bool:
+    """True if an (possibly grouped) MCP transport error is an HTTP 429."""
+    stack = [exc]
+    while stack:
+        e = stack.pop()
+        if getattr(getattr(e, "response", None), "status_code", None) == 429 or "429 Too Many Requests" in str(e):
+            return True
+        stack.extend(getattr(e, "exceptions", None) or [])
+        if e.__cause__:
+            stack.append(e.__cause__)
+    return False
 
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-MCP-Client": client_name,
-        "X-Request-Id": f"devflow-{os.getpid()}-{tool}",
-    }
 
-    try:
-        async with streamablehttp_client(url, headers=headers) as streams:
-            read_stream, write_stream = streams[0], streams[1]
-            async with ClientSession(read_stream, write_stream) as session:
-                await session.initialize()
-                result = await session.call_tool(tool, arguments=arguments)
-    except Exception as exc:
-        raise StellarError(f"StellarCode MCP call failed for {tool}: {exc}") from exc
+RATE_LIMIT_HINT = "RATE_LIMITED: StellarCode MCP limita las peticiones por IP (120 cada 15 min en producción); espera unos minutos."
 
+
+def parse_tool_result(result: Any) -> dict[str, Any]:
     if getattr(result, "isError", False):
         message = "MCP tool returned an error"
         content = getattr(result, "content", None) or []
@@ -86,6 +81,33 @@ async def _call_tool_async(url: str, token: str, tool: str, arguments: dict[str,
             except json.JSONDecodeError:
                 return {"text": text}
     return {}
+
+
+async def _call_tool_async(url: str, token: str, tool: str, arguments: dict[str, Any], client_name: str) -> dict[str, Any]:
+    try:
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamablehttp_client
+    except ImportError as exc:
+        raise StellarError("Python package `mcp` is required. Reinstall DevFlow v0.4+ with `pip install -e .`.") from exc
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-MCP-Client": client_name,
+        "X-Request-Id": f"devflow-{os.getpid()}-{tool}",
+    }
+
+    try:
+        async with streamablehttp_client(url, headers=headers) as streams:
+            read_stream, write_stream = streams[0], streams[1]
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                result = await session.call_tool(tool, arguments=arguments)
+    except Exception as exc:
+        if is_rate_limited(exc):
+            raise StellarError(f"{RATE_LIMIT_HINT} (tool {tool})") from exc
+        raise StellarError(f"StellarCode MCP call failed for {tool}: {exc}") from exc
+
+    return parse_tool_result(result)
 
 
 def call_tool(root: Path, tool: str, arguments: dict[str, Any] | None = None, require_project: bool = True, allow_disabled: bool = False) -> dict[str, Any]:
@@ -225,6 +247,9 @@ def capability_matrix(tool_names: list[str] | set[str]) -> dict[str, dict[str, A
         "stack": {"state": state({"sync_stack"}, {"add_project_evidence"}), "required": ["sync_stack"]},
         "audits": {"state": state({"sync_audit_bundle"}, {"add_project_evidence"}), "required": ["sync_audit_bundle"]},
         "infrastructure": {"state": state({"sync_infrastructure"}, {"add_project_evidence"}), "required": ["sync_infrastructure"]},
+        "findings": {"state": state({"list_findings", "update_finding_status"}), "required": ["list_findings", "update_finding_status"]},
+        "scores": {"state": state({"get_score_history"}, {"sync_audit_bundle"}), "required": ["get_score_history"]},
+        "agent_runs": {"state": state({"start_agent_run", "record_agent_task", "complete_agent_run"}, {"add_project_evidence"}), "required": ["start_agent_run", "record_agent_task", "complete_agent_run", "list_agent_runs"]},
         "time_tracking": {"state": state({"start_time", "stop_time", "create_time_entry", "list_time_entries"}), "required": ["start_time", "stop_time", "create_time_entry", "list_time_entries"]},
     }
 

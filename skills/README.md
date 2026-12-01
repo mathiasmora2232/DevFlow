@@ -5,6 +5,7 @@
 - [`estado-proyecto`](./estado-proyecto/SKILL.md) — Resume el estado técnico y operativo actual con evidencia.
 - [`planificar`](./planificar/SKILL.md) — Convierte una necesidad en un plan ejecutable y proporcional.
 - [`ejecutar`](./ejecutar/SKILL.md) — Implementa un trabajo aprobado siguiendo el plan y calidad configurada.
+- [`orquestar`](./orquestar/SKILL.md) — Reparte trabajo entre agentes (Claude Code, Codex, modelos locales) en worktrees aislados con evidencia y estado en StellarCode.
 - [`auditar-proyecto`](./auditar-proyecto/SKILL.md) — Ejecuta auditoría integral de un proyecto y genera scores con evidencia.
 - [`puntuar-proyecto`](./puntuar-proyecto/SKILL.md) — Calcula o recalcula Project Health, Stack Fit y Evidence Confidence.
 - [`revisar-stack`](./revisar-stack/SKILL.md) — Evalúa adecuación técnica y alineación del stack sin confundir preferencia con calidad.
@@ -34,3 +35,7 @@
 - [`configuracion`](./configuracion/SKILL.md) — Valida y migra configuración versionada.
 - [`findings`](./findings/SKILL.md) — Lifecycle, fingerprints, reconciliación y waivers de hallazgos.
 - [`gate`](./gate/SKILL.md) — Quality gates deterministas separados de scores y approvals.
+
+## Uso desde Claude Code
+
+`devflow skills instalar` publica estas skills en `.claude/skills/devflow-<nombre>/` (o `--scope user` para `~/.claude/skills`) para que Claude Code las descubra solas. Reejecútalo tras actualizar DevFlow; solo reemplaza carpetas que él mismo creó.

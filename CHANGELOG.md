@@ -1,6 +1,26 @@
 # Changelog
 
+All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelog.com/). Each `## [x.y.z]` section becomes the notes of its GitHub Release (see `docs/RELEASING.md`).
+
 ## [Unreleased]
+
+### Fixed
+
+- StellarCode MCP: orchestrator runs reuse one persistent MCP session (`devflow.mcp_session.McpSession`) with backoff/reconnect on HTTP 429 instead of opening a session per call; rate-limit errors are reported as `RATE_LIMITED` with a clear hint (production limits `/mcp` to 120 requests per 15 min per IP).
+
+## [0.5.2] - 2026-12-01
+
+### Added
+
+- Multi-agent orchestration MVP (`devflow agentes`, `devflow delegar`, `devflow orquestar`): Claude Code, Codex and OpenAI-compatible (Ollama…) providers called through their official CLIs/endpoints with the user's own session; base model plans, asks and dispatches; one git worktree/branch per task; DevFlow-run verification; evidence by origin; run records in `ops/agent-runs/`; StellarCode Kanban/evidence/agent-run linkage. See `docs/AGENT_ORCHESTRATION.md`.
+- `.devflow.yml` `agents` policy section (allowed providers, base override, default verify, routing).
+- `devflow skills instalar` publishes DevFlow skills for Claude Code discovery; new `orquestar` skill.
+- Versioned releases: GitHub Releases built by `.github/workflows/release.yml` on `v*` tags (wheel, sdist, installers, `SHA256SUMS`), with notes taken from this changelog.
+- One-line installers: `install.sh` (Linux/macOS/Git Bash) and `install.ps1` (Windows); pipx when available, private venv in `~/.devflow/venv` otherwise.
+- The wheel now bundles the canonical skills, so `devflow skills instalar` works from a pipx install.
+- `devflow version [--check] [--json]`: installed version and latest published release.
+
+## [0.5.1]
 
 ### Added
 
@@ -8,6 +28,11 @@
 - `devflow stellar-auth`, `devflow stellar-logout` and `devflow inicio` (session bootstrap, `--install-hook` for a Claude Code SessionStart hook).
 - StellarCode token resolution now falls back to the local login store after `token_env`, `STELLARCODE_TOKEN` and `STELLAR_MCP_TOKEN`.
 - `stellar-login` skill with the agent login protocol; router and `stellarcode-sync` skills route auth failures to it.
+- Project discovery/adoption snapshot, StellarCode adoption (`stellar-adopt`) and discovery sync (`stellar-sync`) with capability detection.
+
+## [0.5.0]
+
+### Added
 
 - DevFlow CLI v0.5 Foundations.
 - Canonical domain contracts and service-account-ready Principal model.
@@ -19,6 +44,10 @@
 - Deterministic quality gates/profiles through `/gate`.
 - Versioned JSON schemas for machine-readable contracts.
 
+## [0.4.0]
+
+### Added
+
 - DevFlow CLI v0.4.
 - StellarCode MCP integration with secure project binding.
 - `/stellar-status`, `/kanban`, `/siguiente`, `stellar-bind`, `/planificar --stellar` and `/traza --stellar`.
@@ -26,10 +55,18 @@
 - JWT token lookup via environment variable only; tokens are never stored in project config.
 - GitHub Actions CI for DevFlow tests.
 
+## [0.3.0]
+
+### Added
+
 - DevFlow CLI v0.3.
 - `/doctor`: readiness de entorno, tooling y espacio libre.
 - `/docs`: auditoría de documentación con score y quality gate opcional.
 - `/secretos`: escaneo de secretos con redacción y `--fail-on` para CI.
+
+## [0.2.0]
+
+### Added
 
 - DevFlow CLI v0.2 (`devflow`).
 - Spanish slash-style CLI aliases and English aliases.

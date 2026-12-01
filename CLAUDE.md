@@ -19,7 +19,7 @@ Read in this order before implementing a new DevFlow version:
 11. relevant `skills/*/SKILL.md`
 12. `ops/BACKLOG.md`
 
-Use `docs/COMMANDS.md` for slash-command routing.
+Use `docs/COMMANDS.md` for slash-command routing. Multi-agent orchestration contract: `docs/AGENT_ORCHESTRATION.md`.
 
 ## Sources of truth
 

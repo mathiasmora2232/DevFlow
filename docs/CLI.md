@@ -24,6 +24,25 @@ devflow /docs
 devflow /secretos
 ```
 
+## Agentes y orquestación
+
+```bash
+devflow agentes add claude_code            # el primero queda como modelo base
+devflow agentes add codex                  # al agregar otro, pregunta cuál es el base
+devflow agentes add openai_compatible --id local --model qwen2.5-coder:14b --base-url http://localhost:11434/v1
+devflow agentes doctor                     # disponibilidad de cada agente
+devflow agentes base codex                 # cambiar el modelo base
+devflow agentes route review codex         # ruta por tipo de tarea
+
+devflow delegar "Agregar validación de email" --to codex --verify "pytest -q"
+devflow orquestar "Agregar exportación CSV con tests" --verify "pytest -q" [--ask] [--parallel 2] [--dry-run]
+devflow orquestar --list | --show <run> | --cleanup <run> | --sync <run>
+
+devflow skills instalar [--scope user]    # skills DevFlow visibles para Claude Code
+```
+
+Ver `docs/AGENT_ORCHESTRATION.md`.
+
 English aliases are also accepted:
 
 ```bash

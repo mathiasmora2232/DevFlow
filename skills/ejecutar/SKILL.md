@@ -9,7 +9,7 @@ description: Implementa un trabajo aprobado siguiendo el plan y calidad configur
 
 1. Resuelve el work ID.
 2. Inspecciona solo contexto relevante.
-3. Implementa el cambio más pequeño completo.
+3. Implementa el cambio más pequeño completo. Si el trabajo se divide bien entre agentes o el usuario pide otro agente, usa la skill `orquestar` (`devflow delegar` / `devflow orquestar`) en vez de hacerlo todo en tu sesión.
 4. Agrega/actualiza pruebas.
 5. Ejecuta quality gates configurados.
 6. Actualiza trace y pendientes.
