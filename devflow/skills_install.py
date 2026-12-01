@@ -15,10 +15,12 @@ PREFIX = "devflow-"
 
 
 def skills_source() -> Path:
-    src = Path(__file__).resolve().parents[1] / "skills"
-    if not src.is_dir():
-        raise FileNotFoundError("no se encontró la carpeta skills/ de DevFlow (instala DevFlow en modo editable: pip install -e .)")
-    return src
+    """Repository checkout first (editable installs, freshest), then the copy bundled in the wheel."""
+    here = Path(__file__).resolve().parent
+    for candidate in (here.parent / "skills", here / "_bundled" / "skills"):
+        if candidate.is_dir() and any(candidate.glob("*/SKILL.md")):
+            return candidate
+    raise FileNotFoundError("no se encontraron las skills de DevFlow; reinstala DevFlow (install.sh o pipx)")
 
 
 def list_skills(src: Path | None = None) -> list[tuple[str, str]]:

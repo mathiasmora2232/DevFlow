@@ -11,6 +11,7 @@
 - `.devflow.yml: agents` policy (allowed, base, verify, routing).
 - `devflow skills instalar`: publishes canonical skills to `.claude/skills/devflow-*`.
 - New skill `orquestar`; router/ejecutar route to it.
+- Distribution: release workflow on `v*` tags (GitHub Release with wheel+sdist, bundled skills, installers, SHA256SUMS, notes from CHANGELOG), `install.sh`/`install.ps1`, `devflow version --check`. See `docs/RELEASING.md`. No release has been published yet.
 - Not yet: conversational REPL, dynamic re-planning, assisted merge, DevFlow MCP server for delegation, cost budgets, streaming progress. Codex adapter is covered by unit tests only (CLI not installed on the dev machine).
 
 ## v0.5 implemented

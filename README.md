@@ -91,8 +91,10 @@ Un proyecto puede ser sano y no usar tu stack favorito. Eso no debe penalizar su
 | `/traza` | Sincronizar actividad, pendientes y evidencia |
 | `/changelog` | Mantener cambios release-facing |
 | `/siguiente` | Determinar la siguiente acción de mayor impacto |
-| `/descubrir` | Crear baseline de adopción: stack, config metadata, infra, secretos y scores |\n| `/stellar-status` | Ver identidad, rol y permisos efectivos del MCP |
-| `/kanban` | Leer/mover tareas del Kanban compartido en StellarCode |\n| `/time` | Time tracking obligatorio a través del MCP (no usa shadow state local) |
+| `/descubrir` | Crear baseline de adopción: stack, config metadata, infra, secretos y scores |
+| `/stellar-status` | Ver identidad, rol y permisos efectivos del MCP |
+| `/kanban` | Leer/mover tareas del Kanban compartido en StellarCode |
+| `/time` | Time tracking obligatorio a través del MCP (no usa shadow state local) |
 
 Los comandos son alias humanos. La lógica real vive en `skills/*/SKILL.md`.
 
@@ -163,9 +165,18 @@ Las integraciones profundas por stack, GitHub/CI/CD, Cloudflare, Kubernetes, Gra
 
 Ver `DEVFLOW_ROADMAP.md` y `docs/MCP_ROADMAP.md`.
 
-## CLI ejecutable (v0.5.1)
+## CLI ejecutable (v0.5.2)
 
-Instalación local:
+Instalar la última release (verifica el SHA-256 del paquete):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mathiasmora2232/DevFlow/main/install.sh | sh     # Linux, macOS, Git Bash
+irm https://raw.githubusercontent.com/mathiasmora2232/DevFlow/main/install.ps1 | iex          # Windows PowerShell
+```
+
+Usa pipx si está disponible; si no, un entorno propio en `~/.devflow/venv`. Versión concreta: `DEVFLOW_VERSION=0.5.2`. Ver si hay versión nueva: `devflow version --check`. Releases y novedades: [GitHub Releases](https://github.com/mathiasmora2232/DevFlow/releases) o la página «Descargar DevFlow» de StellarCode Studio.
+
+Desarrollo local:
 
 ```bash
 python -m pip install -e .
@@ -175,7 +186,8 @@ Flujo base:
 
 ```bash
 devflow /nuevo-proyecto
-devflow /descubrir\ndevflow /auditar
+devflow /descubrir
+devflow /auditar
 devflow /puntuar
 devflow /revisar-stack
 devflow /planificar "Nueva implementación"
@@ -189,7 +201,9 @@ devflow config show
 devflow config migrate --check
 devflow /findings
 devflow /gate pull_request
-devflow stellar-capabilities\ndevflow stellar-adopt\ndevflow stellar-bind --project-id 10
+devflow stellar-capabilities
+devflow stellar-adopt
+devflow stellar-bind --project-id 10
 devflow /stellar-status
 devflow /proyectos
 devflow /roles
@@ -198,7 +212,12 @@ devflow /kanban
 devflow /decision
 devflow /planificar "Nueva implementación" --stellar
 devflow /traza --stellar
-devflow /siguiente\ndevflow stellar-sync --dry-run\ndevflow /time summary
+devflow /siguiente
+devflow stellar-sync --dry-run
+devflow /time summary
+devflow agentes add claude_code
+devflow orquestar "<objetivo>" --verify "pytest -q"
+devflow skills instalar
 ```
 
 La auditoría estática sigue siendo conservadora y ahora mantiene findings persistentes/reconciliables. Datos de carga real y salud de producción permanecen `N/A` hasta que existan adaptadores runtime/MCP con evidencia.

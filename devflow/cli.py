@@ -938,6 +938,26 @@ def cmd_inicio(args) -> int:
     return 0
 
 
+def cmd_version(args) -> int:
+    from .release import version_status
+    if not args.check:
+        print(json.dumps({"installed": __version__}) if args.json else f"devflow {__version__}")
+        return 0
+    st = version_status()
+    if args.json:
+        print(json.dumps(st, ensure_ascii=False, indent=2))
+        return 0
+    print(f"Instalada: {st['installed']}")
+    if st.get("error"):
+        print(st["error"])
+        return 0
+    latest = st["latest"] or {}
+    print(f"Última publicada: {latest.get('version') or '(ninguna todavía)'} {latest.get('url') or ''}")
+    if st["update_available"]:
+        print(f"Hay una versión nueva. Actualiza con:\n  {st['install']['sh']}\n  (Windows) {st['install']['ps1']}")
+    return 0
+
+
 def cmd_skills(args) -> int:
     from .skills_install import install_skills, list_skills
     if args.action == "list":
@@ -1015,6 +1035,8 @@ def build_parser() -> argparse.ArgumentParser:
     ini.set_defaults(func=cmd_inicio)
     st = sub.add_parser("estado", help="Resumen de estado"); st.add_argument("--target", default="."); st.set_defaults(func=cmd_status)
     register_agent_commands(sub)
+    vr = sub.add_parser("version", help="Versión instalada y, con --check, la última release publicada")
+    vr.add_argument("--check", action="store_true"); vr.add_argument("--json", action="store_true"); vr.set_defaults(func=cmd_version)
     sk = sub.add_parser("skills", help="Lista o instala las skills DevFlow para Claude Code (.claude/skills)")
     sk.add_argument("action", nargs="?", choices=["list", "instalar"], default="list")
     sk.add_argument("--scope", choices=["project", "user"], default="project", help="project: <target>/.claude/skills · user: ~/.claude/skills")
