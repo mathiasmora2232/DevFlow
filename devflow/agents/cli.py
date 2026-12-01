@@ -358,3 +358,50 @@ def _agentes_entry(args) -> int:
             print(f"uso: devflow agentes add <{'|'.join(acfg.TEMPLATES)}>")
             return 2
     return cmd_agentes(args)
+
+
+# ── devflow chat (also `devflow` with no arguments) ─────────────────────────────
+
+def cmd_chat(args) -> int:
+    from .chat import Repl, action_namespace
+
+    root = Path(getattr(args, "target", ".") or ".").resolve()
+    project_cfg = load_config(root) or {}
+    cfg = acfg.effective_config(_load_user_cfg(), project_cfg)
+    if not cfg["providers"]:
+        print("DevFlow no tiene agentes configurados todavía.\n"
+              "  devflow agentes add claude_code   # usa tu sesión de Claude Code\n"
+              "  devflow agentes add codex         # usa tu sesión de Codex\n"
+              "  devflow agentes add openai_compatible --model <modelo>   # Ollama / LM Studio / vLLM\n"
+              "Luego ejecuta `devflow` otra vez. `devflow --help` lista todos los comandos.")
+        return 2
+    if getattr(args, "base", None):
+        if args.base not in cfg["providers"]:
+            print(f"ERROR: agente base desconocido {args.base}")
+            return 2
+        cfg["base"] = args.base
+    providers = {pid: build_provider(pid, p) for pid, p in cfg["providers"].items()}
+    try:
+        from .briefs import repo_context
+        ctx = repo_context(root, project_cfg, detect_stack(root))
+    except Exception:  # noqa: BLE001 - context is a nicety, never a blocker
+        ctx = ""
+
+    repl: Repl
+
+    def dispatch(action) -> int:
+        ns = action_namespace(action, target=str(root), base=repl.base)
+        try:
+            return cmd_orquestar(ns) if action.action == "orquestar" else cmd_delegar(ns)
+        except SystemExit as exc:  # argparse-style exits inside the flow must not kill the REPL
+            return int(exc.code or 0) if isinstance(exc.code, int) else 1
+
+    repl = Repl(root, cfg, providers, project_ctx=ctx, dispatch=dispatch, list_runs=lambda: list_runs(root))
+    return repl.run()
+
+
+def register_chat(sub) -> None:
+    ch = sub.add_parser("chat", help="Conversa con el modelo base; propone y lanza orquestar/delegar (también `devflow` sin argumentos)")
+    ch.add_argument("--target", default=".")
+    ch.add_argument("--base", help="Otro agente como base solo en esta sesión")
+    ch.set_defaults(func=cmd_chat)

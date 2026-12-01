@@ -133,6 +133,7 @@ Precedencia: flags CLI > `.devflow.yml: agents` > `~/.devflow/agents.yml`.
 
 | Comando | Qué hace |
 |---|---|
+| `devflow` (sin argumentos) / `devflow chat [--base id]` | Conversa con el modelo base (ver 5.5). |
 | `devflow agentes list` | Proveedores configurados, base, disponibilidad. |
 | `devflow agentes add <tipo> [--id] [--model] [--base-url] [--api-key-env] [--base]` | Agrega proveedor y aplica las reglas de 4.2. |
 | `devflow agentes remove <id>` / `base <id>` | Quitar / cambiar base. |
@@ -198,6 +199,15 @@ Si falta el bloque, el resultado se registra con `report: null` y la evidencia d
 | `tests_run` del reporte del agente | `agent_claimed` | baja: nunca cuenta como test pasado en gates |
 | Texto libre del agente | `agent_output` | informativa |
 
+### 5.5 Conversación con el base (`devflow` / `devflow chat`)
+
+`devflow` sin argumentos, en una terminal, abre un chat con el modelo base (sin terminal imprime la ayuda; sin agentes explica cómo agregarlos).
+
+- El base conversa **en solo lectura** sobre el checkout del usuario: `claude --permission-mode plan`, `codex -s read-only`, los modelos OpenAI-compatibles no tienen acceso a archivos y los `command` reciben `DEVFLOW_READ_ONLY=1`. La planificación de `orquestar` también corre en solo lectura.
+- Memoria: si el proveedor declara `chat.session` (Claude Code), DevFlow reanuda la sesión (`--resume <session_id>`); si no, reenvía un transcript acotado (12 turnos / 24 000 caracteres).
+- Cuando el usuario pide trabajo, el base termina su respuesta con un bloque `DEVFLOW_ACTION` (`{"action": "orquestar", "goal", "parallel"}` o `{"action": "delegar", "task", "instructions", "kind", "to"}`). DevFlow valida el bloque (acciones permitidas, `kind` y `to` conocidos, `parallel` ≤ 8), lo muestra y **solo tras confirmación** ejecuta el mismo flujo que `devflow orquestar`/`delegar` (plan visible, confirmación del plan, worktrees, verificación, StellarCode).
+- Comandos: `/ayuda`, `/agentes`, `/base <id>` (solo esta sesión), `/runs`, `/orquestar <objetivo>`, `/delegar <tarea>`, `/nuevo`, `/salir`.
+
 ## 6. StellarCode
 
 Herramientas usadas (detectadas con `list_tools`; si faltan se degrada a `pending_sync`):
@@ -240,7 +250,6 @@ ops/agent-runs/<run_id>/
 
 ## 9. Fuera del MVP (diseñado, no implementado)
 
-- REPL conversacional persistente (`devflow` sin argumentos como chat con el base). Hoy la conversación es plan + rondas de preguntas.
 - Re-planificación dinámica a mitad del run según resultados.
 - Merge asistido de ramas del run con resolución de conflictos por un agente.
 - Herramienta MCP propia de DevFlow para que el base delegue vía tool-call en lugar de vía CLI.

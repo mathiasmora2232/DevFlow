@@ -28,7 +28,7 @@ from .trace import ensure_ops, sync_trace, next_work_id, add_work
 from .stellar import (StellarError, adopt_project, bind_project, call_tool as stellar_call_tool, capability_matrix, choose_next_task, discovery_sync_plan, list_tools as stellar_list_tools, stellar_config, sync_discovery, write_stellar_snapshot)
 from .stellar_auth import (StellarAuthError, api_base_from_mcp_url, auth_status, clear_credentials, default_urls, load_pending, public_ticket, start_login, wait_for_approval)
 from .utils import slugify
-from .agents.cli import register as register_agent_commands
+from .agents.cli import register as register_agent_commands, register_chat
 
 ALIASES = {
     "/nuevo-proyecto": "nuevo-proyecto", "init": "nuevo-proyecto",
@@ -40,6 +40,7 @@ ALIASES = {
     "/estado": "estado", "status": "estado",
     "/detectar": "detectar", "detect": "detectar",
     "/doctor": "doctor",
+    "/chat": "chat", "conversar": "chat",
     "/docs": "docs",
     "/secretos": "secretos", "secrets": "secretos",
     "/stellar-status": "stellar-status",
@@ -1035,6 +1036,7 @@ def build_parser() -> argparse.ArgumentParser:
     ini.set_defaults(func=cmd_inicio)
     st = sub.add_parser("estado", help="Resumen de estado"); st.add_argument("--target", default="."); st.set_defaults(func=cmd_status)
     register_agent_commands(sub)
+    register_chat(sub)
     vr = sub.add_parser("version", help="Versión instalada y, con --check, la última release publicada")
     vr.add_argument("--check", action="store_true"); vr.add_argument("--json", action="store_true"); vr.set_defaults(func=cmd_version)
     sk = sub.add_parser("skills", help="Lista o instala las skills DevFlow para Claude Code (.claude/skills)")
@@ -1047,6 +1049,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        # `devflow` alone is the conversational entry point (like `claude`); without a terminal, show help.
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            argv = ["chat"]
+        else:
+            build_parser().print_help()
+            return 0
     if argv:
         argv[0] = ALIASES.get(argv[0], argv[0].lstrip("/") if argv[0].startswith("/") else argv[0])
         argv[0] = ALIASES.get(argv[0], argv[0])
