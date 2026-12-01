@@ -188,6 +188,7 @@ def test_orchestrate_plan_execute_with_dependencies(repo, fake_cfg):
     assert load_run(repo, run["run_id"])["status"] == "completed"
     assert (repo / "ops" / "agent-runs" / run["run_id"] / "summary.md").exists()
     assert list_runs(repo)[0]["run_id"] == run["run_id"]
+    assert _git(repo, "status", "--porcelain") == ""  # run records are git-ignored
 
 
 def test_failed_task_skips_dependents(repo, fake_cfg):

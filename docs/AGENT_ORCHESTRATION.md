@@ -228,7 +228,7 @@ ops/agent-runs/<run_id>/
   summary.md    # resumen legible + comandos de integración
 ```
 
-`run_id` = `YYYYMMDD-HHMMSS-<slug>`. Nunca se guardan tokens ni salidas crudas sin sanear (se recorta y se pasa por la redacción de `secrets_scan`).
+`run_id` = `YYYYMMDD-HHMMSS-<slug>`. La carpeta lleva su propio `.gitignore` (`*`): los registros locales no se versionan; lo compartido va a StellarCode y el código a las ramas del run. Nunca se guardan tokens ni salidas crudas sin sanear (se recorta y se pasa por la redacción de `secrets_scan`).
 
 ## 8. Seguridad
 

@@ -106,6 +106,10 @@ class Orchestrator:
     def _save(self, run: dict[str, Any]) -> Path:
         d = runs_dir(self.root) / run["run_id"]
         d.mkdir(parents=True, exist_ok=True)
+        ignore = runs_dir(self.root) / ".gitignore"
+        if not ignore.exists():
+            # Local run records are not versioned: shared state lives in StellarCode, code lives in the run branches.
+            ignore.write_text("*\n", encoding="utf-8")
         (d / "run.json").write_text(json.dumps(redact_obj(run), ensure_ascii=False, indent=2, default=str), encoding="utf-8")
         (d / "summary.md").write_text(summary_markdown(run), encoding="utf-8")
         return d
