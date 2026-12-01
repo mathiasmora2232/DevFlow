@@ -30,3 +30,8 @@ def test_v3_capabilities_upgrade_bridge_to_native():
     assert "audits" in plan["native"]
     assert "infrastructure" in plan["native"]
     assert "time_tracking" in plan["native"]
+
+
+def test_capability_matrix_findings_scores_and_agent_runs():
+    m = capability_matrix({"list_findings", "update_finding_status", "get_score_history", "add_project_evidence"})
+    assert m["findings"]["state"] == "native" and m["scores"]["state"] == "native" and m["agent_runs"]["state"] == "bridge"
