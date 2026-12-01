@@ -7,6 +7,7 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 ### Added
 
 - `devflow` without arguments (or `devflow chat`) opens a conversation with the base model; it proposes `orquestar`/`delegar` actions that run only after confirmation (DEVFLOW-ORQ-009).
+- `devflow mcp-server`: DevFlow as a stdio MCP server so Claude Code/Codex delegate by tool call (`claude mcp add devflow -- devflow mcp-server`) (DEVFLOW-ORQ-010).
 
 ### Changed
 

@@ -12,6 +12,7 @@
 - `devflow skills instalar`: publishes canonical skills to `.claude/skills/devflow-*`.
 - New skill `orquestar`; router/ejecutar route to it.
 - `devflow` (no args) / `devflow chat`: conversational REPL with the base model in read-only mode; native session resume for Claude Code, bounded transcript replay otherwise; validated `DEVFLOW_ACTION` proposals run the regular orquestar/delegar flow after confirmation. Planning also runs read-only.
+- `devflow mcp-server`: stdio MCP server (`devflow_agents`, `devflow_plan`, `devflow_delegate`, `devflow_orchestrate`, `devflow_runs`, `devflow_run`) reusing the orchestrator non-interactively; refuses unsandboxed agents.
 - Distribution: release workflow on `v*` tags (GitHub Release with wheel+sdist, bundled skills, installers, SHA256SUMS, notes from CHANGELOG), `install.sh`/`install.ps1`, `devflow version --check`. See `docs/RELEASING.md`. No release has been published yet.
 - Not yet: conversational REPL, dynamic re-planning, assisted merge, DevFlow MCP server for delegation, cost budgets, streaming progress. Codex adapter is covered by unit tests only (CLI not installed on the dev machine).
 

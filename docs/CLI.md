@@ -40,6 +40,7 @@ devflow orquestar "Agregar exportación CSV con tests" --verify "pytest -q" [--a
 devflow orquestar --list | --show <run> | --cleanup <run> | --sync <run>
 
 devflow skills instalar [--scope user]    # skills DevFlow visibles para Claude Code
+claude mcp add devflow -- devflow mcp-server   # Claude Code delega vía tools devflow_*
 ```
 
 Ver `docs/AGENT_ORCHESTRATION.md`.

@@ -29,6 +29,7 @@ from .stellar import (StellarError, adopt_project, bind_project, call_tool as st
 from .stellar_auth import (StellarAuthError, api_base_from_mcp_url, auth_status, clear_credentials, default_urls, load_pending, public_ticket, start_login, wait_for_approval)
 from .utils import slugify
 from .agents.cli import register as register_agent_commands, register_chat
+from .agents.mcp_server import register_mcp_server
 
 ALIASES = {
     "/nuevo-proyecto": "nuevo-proyecto", "init": "nuevo-proyecto",
@@ -1037,6 +1038,7 @@ def build_parser() -> argparse.ArgumentParser:
     st = sub.add_parser("estado", help="Resumen de estado"); st.add_argument("--target", default="."); st.set_defaults(func=cmd_status)
     register_agent_commands(sub)
     register_chat(sub)
+    register_mcp_server(sub)
     vr = sub.add_parser("version", help="Versión instalada y, con --check, la última release publicada")
     vr.add_argument("--check", action="store_true"); vr.add_argument("--json", action="store_true"); vr.set_defaults(func=cmd_version)
     sk = sub.add_parser("skills", help="Lista o instala las skills DevFlow para Claude Code (.claude/skills)")

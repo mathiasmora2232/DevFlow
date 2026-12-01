@@ -36,6 +36,7 @@ Los slash commands son la interfaz humana/canónica. El CLI v0.5 acepta directam
 | `/delegar` | `delegar`, `delegate` | `orquestar` |
 | `/orquestar` | `orquestar`, `orchestrate` | `orquestar` |
 | `/skills` | `skills` | `router` |
+| — | `mcp-server` | `orquestar` |
 
 ## Skills disponibles; automatización CLI/provider pendiente
 
