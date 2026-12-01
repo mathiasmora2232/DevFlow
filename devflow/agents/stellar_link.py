@@ -10,7 +10,8 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from ..stellar import StellarError, call_tool, list_tools, stellar_config
+from ..mcp_session import McpSession
+from ..stellar import StellarError, stellar_config, stellar_token
 
 AGENT_TOOLS = {"start_agent_run", "record_agent_task", "complete_agent_run"}
 KANBAN_STATUS = {"planned": "pending", "running": "in_progress", "succeeded": "review", "failed": "blocked"}
@@ -21,7 +22,8 @@ CallFn = Callable[[str, dict[str, Any]], dict[str, Any]]
 class StellarLink:
     def __init__(self, root: Path, *, call: CallFn | None = None, tools: set[str] | None = None, project_id: int | None = None):
         self.root = root
-        self._call = call or (lambda tool, args: call_tool(root, tool, args))
+        self._mcp: McpSession | None = None
+        self._call = call or (lambda tool, args: self._session().call(tool, args))
         self._tools = tools
         self._project_id = project_id
         self._lock = threading.Lock()
@@ -34,10 +36,22 @@ class StellarLink:
             self._project_id = int(stellar_config(self.root)["project_id"])
         return self._project_id
 
+    def _session(self) -> McpSession:
+        """One persistent MCP session per run (avoids the per-IP rate limit on bursts of calls)."""
+        if self._mcp is None:
+            stellar = stellar_config(self.root)
+            self._mcp = McpSession(stellar["mcp_url"], stellar_token(stellar), stellar.get("client_name") or "devflow-cli", min_interval_s=0.5)
+        return self._mcp
+
+    def close(self) -> None:
+        if self._mcp is not None:
+            self._mcp.close()
+            self._mcp = None
+
     @property
     def tools(self) -> set[str]:
         if self._tools is None:
-            self._tools = set(list_tools(self.root, require_project=True))
+            self._tools = set(self._session().list_tools())
         return self._tools
 
     @property

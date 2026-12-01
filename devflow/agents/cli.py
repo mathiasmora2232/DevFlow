@@ -302,6 +302,7 @@ def _resync(root: Path, run_id: str) -> int:
         link.plan_task(run, rec)
         link.record_task(run, rec)
     link.complete_run(run)
+    link.close()
     run["sync"] = {"stellar": "pending_sync" if link.errors else "synced", "errors": link.errors}
     from .orchestrator import runs_dir
     (runs_dir(root) / run_id / "run.json").write_text(json.dumps(run, ensure_ascii=False, indent=2, default=str), encoding="utf-8")

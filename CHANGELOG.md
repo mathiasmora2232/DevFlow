@@ -4,6 +4,10 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Fixed
+
+- StellarCode MCP: orchestrator runs reuse one persistent MCP session (`devflow.mcp_session.McpSession`) with backoff/reconnect on HTTP 429 instead of opening a session per call; rate-limit errors are reported as `RATE_LIMITED` with a clear hint (production limits `/mcp` to 120 requests per 15 min per IP).
+
 ## [0.5.2] - 2026-12-01
 
 ### Added

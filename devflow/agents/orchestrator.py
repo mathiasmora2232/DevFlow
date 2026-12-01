@@ -228,6 +228,7 @@ class Orchestrator:
         run["finished_at"] = now_iso()
         if self.stellar:
             self.stellar.complete_run(run)
+            self.stellar.close()
             run["sync"]["errors"] = self.stellar.errors
             run["sync"]["stellar"] = "pending_sync" if self.stellar.errors else "synced"
         self._save(run)
