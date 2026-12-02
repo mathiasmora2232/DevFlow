@@ -4,26 +4,7 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
-### Added
-
-- `devflow` without arguments (or `devflow chat`) opens a conversation with the base model; it proposes `orquestar`/`delegar` actions that run only after confirmation (DEVFLOW-ORQ-009).
-- `devflow mcp-server`: DevFlow as a stdio MCP server so Claude Code/Codex delegate by tool call (`claude mcp add devflow -- devflow mcp-server`) (DEVFLOW-ORQ-010).
-- `devflow orquestar --integrar <run>` (and MCP `devflow_integrate`): merges a run's successful branches into a new `devflow/<run>/integracion` branch in its own worktree; conflicts can be resolved by a code-editing agent and are accepted only when no markers remain; then runs verification. The user's branch is never touched (DEVFLOW-ORQ-011).
-- Orchestrator cost budget (`--presupuesto`, `max_cost_usd`), live progress (`ops/agent-runs/<run>/events.jsonl`, `devflow orquestar --seguir <run>`, events in `devflow_run`) and opt-in re-planning after failures (`--replanificar N`, `replan`), where the base proposes replacement tasks in read-only mode (DEVFLOW-ORQ-012).
-- `devflow stellar-login --agente <nombre> --solo-proyecto <id>` requests a StellarCode service token whose agent label and project scope are enforced server-side (STU-005).
-- StellarCode linkage sends typed evidence when the server offers it (`record_test_evidence` with `devflow_verified`/`agent_claimed` origin, `record_commit_evidence`), including the integration verification (STU-006).
-
-### Changed
-
-- The base model plans and chats in read-only mode (`claude --permission-mode plan`, `codex -s read-only`, `DEVFLOW_READ_ONLY=1` for command agents); previously planning could edit the checkout.
-
-### Fixed
-
-- `McpSession.close()` shuts down cleanly (no pending-task warnings) and JSON-RPC errors (unknown tool, invalid params) fail fast without retries.
-
-- StellarCode MCP: orchestrator runs reuse one persistent MCP session (`devflow.mcp_session.McpSession`) with backoff/reconnect on HTTP 429 instead of opening a session per call; rate-limit errors are reported as `RATE_LIMITED` with a clear hint (production limits `/mcp` to 120 requests per 15 min per IP).
-
-## [0.5.2] - 2026-12-01
+## [0.5.2] - 2026-12-02
 
 ### Added
 
@@ -34,6 +15,22 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 - One-line installers: `install.sh` (Linux/macOS/Git Bash) and `install.ps1` (Windows); pipx when available, private venv in `~/.devflow/venv` otherwise.
 - The wheel now bundles the canonical skills, so `devflow skills instalar` works from a pipx install.
 - `devflow version [--check] [--json]`: installed version and latest published release.
+- `devflow` without arguments (or `devflow chat`) opens a conversation with the base model; it proposes `orquestar`/`delegar` actions that run only after confirmation (DEVFLOW-ORQ-009).
+- `devflow mcp-server`: DevFlow as a stdio MCP server so Claude Code/Codex delegate by tool call (`claude mcp add devflow -- devflow mcp-server`) (DEVFLOW-ORQ-010).
+- `devflow orquestar --integrar <run>` (and MCP `devflow_integrate`): merges a run's successful branches into a new `devflow/<run>/integracion` branch in its own worktree; conflicts can be resolved by a code-editing agent and are accepted only when no markers remain; then runs verification. The user's branch is never touched (DEVFLOW-ORQ-011).
+- Orchestrator cost budget (`--presupuesto`, `max_cost_usd`), live progress (`ops/agent-runs/<run>/events.jsonl`, `devflow orquestar --seguir <run>`, events in `devflow_run`) and opt-in re-planning after failures (`--replanificar N`, `replan`), where the base proposes replacement tasks in read-only mode (DEVFLOW-ORQ-012).
+- `devflow stellar-login --agente <nombre> --solo-proyecto <id>` requests a StellarCode service token whose agent label and project scope are enforced server-side (STU-005).
+- StellarCode linkage sends typed evidence when the server offers it (`record_test_evidence` with `devflow_verified`/`agent_claimed` origin, `record_commit_evidence`), including the integration verification (STU-006).
+- Licensed under MIT (`LICENSE`).
+
+### Changed
+
+- The base model plans and chats in read-only mode (`claude --permission-mode plan`, `codex -s read-only`, `DEVFLOW_READ_ONLY=1` for command agents); previously planning could edit the checkout.
+
+### Fixed
+
+- `McpSession.close()` shuts down cleanly (no pending-task warnings) and JSON-RPC errors (unknown tool, invalid params) fail fast without retries.
+- StellarCode MCP: orchestrator runs reuse one persistent MCP session (`devflow.mcp_session.McpSession`) with backoff/reconnect on HTTP 429 instead of opening a session per call; rate-limit errors are reported as `RATE_LIMITED` with a clear hint (production limits `/mcp` to 120 requests per 15 min per IP).
 
 ## [0.5.1]
 

@@ -244,3 +244,7 @@ Para continuar DevFlow con Claude Code u otro agente, usar esta secuencia:
 5. `ops/BACKLOG.md`
 
 v0.5.1 ya implementa el core local de discovery/adoption. El siguiente trabajo es completar el lado StellarCode MCP v3 para convertir los bridges en sync estructurado y, en paralelo posterior, avanzar v0.6 Analyzers.
+
+## Licencia
+
+MIT. Ver [`LICENSE`](./LICENSE).
