@@ -248,9 +248,17 @@ def start_login(
     profile: str | None = None,
     http: HttpFn = http_post_json,
     now: datetime | None = None,
+    agent: str | None = None,
+    project_scope: int | None = None,
 ) -> dict[str, Any]:
     hours = min(max(int(hours), 1), 24)
-    status, body = http(f"{api_url.rstrip('/')}/api/mcp-connect/iniciar", {"nombre": client_name, "horas": hours})
+    payload: dict[str, Any] = {"nombre": client_name, "horas": hours}
+    # Service token: StellarCode stores the agent label and project scope server-side; the approver sees both.
+    if agent:
+        payload["agente"] = agent.strip().lower()
+    if project_scope:
+        payload["project_id"] = int(project_scope)
+    status, body = http(f"{api_url.rstrip('/')}/api/mcp-connect/iniciar", payload)
     if status not in (200, 201) or not body.get("device_code"):
         raise StellarAuthError(f"StellarCode refused to start the login (HTTP {status}): {body.get('error') or body}")
     expires_in = int(body.get("expires_in") or 600)
@@ -263,6 +271,8 @@ def start_login(
         "web_url": web_url.rstrip("/"),
         "client_name": client_name,
         "hours": hours,
+        "agent": payload.get("agente"),
+        "project_scope": payload.get("project_id"),
         **login_urls(web_url, body.get("verification_path") or ""),
     }
     _write_private(pending_path(profile), json.dumps(pending, indent=2))

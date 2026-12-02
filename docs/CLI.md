@@ -108,6 +108,7 @@ Vincula un repo local al proyecto operativo en StellarCode:
 devflow inicio                         # estado de config, vínculo y sesión al arrancar
 devflow stellar-login                  # enlace + código; abre el navegador; inicia sesión con Google y aprueba
 devflow stellar-login --project-id 10  # login + stellar-bind
+devflow stellar-login --agente devflow:codex --solo-proyecto 10   # token de servicio: agente fijo en la auditoría, solo ese proyecto
 devflow stellar-auth                   # sesión válida y vencimiento (exit 6 si no hay)
 devflow stellar-logout                 # borra la credencial local
 devflow inicio --install-hook          # SessionStart hook de Claude Code en .claude/settings.json
