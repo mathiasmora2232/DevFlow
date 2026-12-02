@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,9 @@ name = "devflow-core"
 dynamic = ["version"]
 description = "Engineering workflow skills, project auditing and traceability CLI"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = ["Programming Language :: Python :: 3"]
 requires-python = ">=3.10"
 dependencies = ["PyYAML>=6.0", "mcp>=1.13,<2"]
 
