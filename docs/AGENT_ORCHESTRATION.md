@@ -97,6 +97,8 @@ providers:
     model: qwen2.5-coder:14b
     api_key_env: null              # nombre de variable, nunca el valor
     timeout_s: 600
+max_cost_usd: 5                    # tope de costo reportado por run (opcional)
+replan: 1                          # rondas de re-planificación tras fallos (0-3; por defecto 0)
 routing:
   ask_per_task: false              # true = preguntar agente por cada tarea
   by_kind:                         # sugerencias por tipo de tarea
@@ -121,6 +123,8 @@ agents:
   allowed: [claude, codex]         # proveedores permitidos en este repo (omitir = todos)
   base: codex                      # override del base para este repo (opcional)
   verify: "python -m pytest -q"    # verificación por defecto tras cada tarea
+  max_cost_usd: 2                  # solo puede bajar el tope del usuario
+  replan: 1                        # solo puede bajar las rondas del usuario
   routing:
     by_kind: {review: codex}
 ```
@@ -141,6 +145,8 @@ Precedencia: flags CLI > `.devflow.yml: agents` > `~/.devflow/agents.yml`.
 | `devflow delegar "<tarea>" [--to <id>] [--verify CMD] [--stellar]` | Primitiva: una tarea a un agente, en worktree aislado. |
 | `devflow orquestar "<objetivo>" [--yes] [--ask] [--parallel N] [--verify CMD] [--stellar]` | El base planifica, pregunta, reparte y consolida. |
 | `devflow orquestar --list` / `--show <run>` / `--cleanup <run>` / `--sync <run>` | Historial, detalle, limpieza de worktrees y reenvío a StellarCode. |
+| `devflow orquestar "<objetivo>" --presupuesto USD --replanificar N` | Tope de costo y rondas de re-planificación (ver 5.8). |
+| `devflow orquestar --seguir <run>` | Progreso en vivo de un run (también uno lanzado por MCP). |
 | `devflow orquestar --integrar <run> [--resolver id] [--sin-resolver] [--sobre REF] [--verify CMD]` | Integra las ramas con éxito en `devflow/<run>/integracion` (ver 5.7). |
 | `devflow agentes route <kind> <id>` | Ruta por defecto por tipo de tarea (p. ej. `review → codex`). |
 | `devflow mcp-server` | Servidor MCP stdio para delegar por tool-call (ver 5.6). |
@@ -224,9 +230,9 @@ claude mcp add devflow -- devflow mcp-server
 | `devflow_agents(target, check)` | Agentes, base, capacidades; `check` añade disponibilidad. |
 | `devflow_plan(goal, target, base)` | El base propone tareas; no ejecuta nada. |
 | `devflow_delegate(task, instructions, kind, to, acceptance, files, verify, target, stellar, stellar_task_id)` | Una tarea en su worktree/rama. |
-| `devflow_orchestrate(goal, target, base, parallel, verify, tasks, stellar)` | Planifica (o usa `tasks` ya revisadas) y ejecuta; `parallel` ≤ 4. |
+| `devflow_orchestrate(goal, target, base, parallel, verify, tasks, stellar, max_cost_usd, replan)` | Planifica (o usa `tasks` ya revisadas) y ejecuta; `parallel` ≤ 4. |
 | `devflow_integrate(run_id, target, resolve, resolver, onto, verify, stellar)` | Integración asistida (5.7); rechaza resolvedores sin sandbox. |
-| `devflow_runs(target, limit)` / `devflow_run(run_id, target)` | Historial y detalle (ramas, commits, verificación, evidencia, resumen). |
+| `devflow_runs(target, limit)` / `devflow_run(run_id, target, events_limit)` | Historial y detalle (ramas, commits, verificación, evidencia, costo, re-planificaciones, últimos eventos). |
 
 Mismo flujo y registros que la CLI, en modo no interactivo (las preguntas del base pasan a supuestos). Se rechazan agentes sin sandbox (`bypassPermissions`, `danger-full-access`) porque requieren confirmación humana. El stdout del transporte se protege (la salida de los flujos va a un buffer). Nada se fusiona ni despliega: el resultado son ramas `devflow/<run>/<tarea>`.
 
@@ -250,6 +256,12 @@ Mismo flujo y registros que la CLI, en modo no interactivo (las preguntas del ba
 ```
 
 Nunca toca la rama del usuario ni hace push. `--cleanup <run>` también borra los worktrees de integración (las ramas se conservan). Un resolvedor sin sandbox pide confirmación interactiva y está prohibido con `--yes` y por MCP.
+
+### 5.8 Presupuesto, progreso y re-planificación
+
+- **Presupuesto** (`--presupuesto USD`, `max_cost_usd`): DevFlow suma el costo que reporta cada agente (plan, tareas, re-planificación). Al alcanzar el tope, las tareas que aún no empezaron quedan `skipped` con `BUDGET_EXCEEDED`; las que ya corren terminan. Solo cuenta lo que el CLI reporta (Claude Code informa `total_cost_usd`; Codex y los `command` no), y las llamadas sin costo se cuentan aparte (`cost_unknown`). No es un límite de facturación.
+- **Progreso**: cada run escribe `events.jsonl` (planning, run_started, task_started, task_finished, task_skipped, replan_started/finished, run_finished, con costo acumulado). `devflow orquestar --seguir <run>` los muestra en vivo desde otra terminal; `devflow_run` devuelve los últimos.
+- **Re-planificación** (`--replanificar N`, `replan`; 0 por defecto, máx. 3): si al terminar las olas hay tareas fallidas u omitidas, el base (en solo lectura) recibe lo que tuvo éxito y los errores/verificaciones fallidas, y propone hasta 4 tareas nuevas `r<ronda>-<id>` con `replaces`. Solo pueden depender de tareas con éxito o nuevas; los agentes sin sandbox que no estaban en el run confirmado se rechazan. Las tareas reemplazadas quedan `failed → r1-…` y el estado del run se calcula sobre las vigentes. No corre si se agotó el presupuesto. `delegar` no re-planifica.
 
 ## 6. StellarCode
 
@@ -279,6 +291,7 @@ ops/agent-runs/<run_id>/
                 # tareas con provider, rama, worktree, commit, diff_stat, duración,
                 # resultado, reporte, evidencia, estado de sync
   summary.md    # resumen legible + comandos de integración
+  events.jsonl  # progreso en vivo (ver 5.8)
 ```
 
 `run_id` = `YYYYMMDD-HHMMSS-<slug>`. La carpeta lleva su propio `.gitignore` (`*`): los registros locales no se versionan; lo compartido va a StellarCode y el código a las ramas del run. Nunca se guardan tokens ni salidas crudas sin sanear (se recorta y se pasa por la redacción de `secrets_scan`).
@@ -293,6 +306,4 @@ ops/agent-runs/<run_id>/
 
 ## 9. Fuera del MVP (diseñado, no implementado)
 
-- Re-planificación dinámica a mitad del run según resultados.
-- Presupuestos de costo/tokens por run.
-- Streaming de progreso de agentes (`stream-json`).
+- Streaming token a token de la salida de cada agente (`stream-json`): hoy el progreso es por evento de tarea.

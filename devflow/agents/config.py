@@ -143,6 +143,9 @@ def set_base(cfg: dict[str, Any], pid: str) -> dict[str, Any]:
     return cfg
 
 
+MAX_REPLAN = 3
+
+
 def effective_config(user_cfg: dict[str, Any], project_cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     """Merge user providers with the repository policy (`.devflow.yml: agents`). The repo can restrict, never add providers."""
     cfg = copy.deepcopy(user_cfg)
@@ -160,4 +163,9 @@ def effective_config(user_cfg: dict[str, Any], project_cfg: dict[str, Any] | Non
     if "ask_per_task" in p_routing:
         routing["ask_per_task"] = bool(p_routing["ask_per_task"])
     cfg["verify"] = policy.get("verify")
+    # Cost ceiling / re-planning rounds: the repo policy can only tighten what the user allows.
+    limits = [float(x) for x in (cfg.get("max_cost_usd"), policy.get("max_cost_usd")) if isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0]
+    cfg["max_cost_usd"] = min(limits) if limits else None
+    replan = [int(x) for x in (cfg.get("replan"), policy.get("replan")) if isinstance(x, int) and not isinstance(x, bool) and x >= 0]
+    cfg["replan"] = min(min(replan), MAX_REPLAN) if replan else 0
     return cfg

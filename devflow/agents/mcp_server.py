@@ -21,7 +21,7 @@ from ..detector import detect_stack
 from . import config as acfg
 from .adapters import build_provider
 from .base import TASK_KINDS, AgentTask
-from .orchestrator import Orchestrator, OrchestratorError, SilentUI, list_runs, load_run, summary_markdown
+from .orchestrator import Orchestrator, OrchestratorError, SilentUI, list_runs, load_run, read_events, summary_markdown
 from .workspace import WorkspaceError
 
 MAX_PARALLEL = 4
@@ -72,12 +72,22 @@ def _refuse_dangerous(cfg: dict[str, Any], tasks: list[AgentTask]) -> None:
         raise ToolError(f"{', '.join(risky)} corre sin sandbox; por MCP no se permite (requiere confirmación humana en `devflow orquestar`)")
 
 
+def _cost(value: float | None) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise ToolError("max_cost_usd debe ser un número positivo (USD)")
+    return float(value)
+
+
 def _run_view(run: dict[str, Any]) -> dict[str, Any]:
     return {
         "run_id": run["run_id"], "status": run["status"], "base": run.get("base"), "goal": run.get("goal"),
         "assumptions": run.get("assumptions", []), "counts": run.get("counts"), "sync": run.get("sync"),
+        "cost_usd": run.get("cost_usd"), "max_cost_usd": run.get("max_cost_usd"), "replans": run.get("replans", []),
+        "integration": run.get("integration"),
         "tasks": [{k: t.get(k) for k in ("id", "title", "kind", "provider", "status", "branch", "worktree", "commit", "diff_stat",
-                                         "verification", "evidence")} | {"report": (t.get("result") or {}).get("report"),
+                                         "verification", "evidence", "superseded_by")} | {"report": (t.get("result") or {}).get("report"),
                                                                          "error": (t.get("result") or {}).get("error")}
                   for t in run.get("tasks", [])],
         "summary_markdown": summary_markdown(run),
@@ -113,7 +123,7 @@ def plan(goal: str, target: str = ".", base: str | None = None) -> dict[str, Any
 
 def delegate(task: str, instructions: str = "", kind: str = "code", to: str | None = None, acceptance: list[str] | None = None,
              files: list[str] | None = None, verify: str | None = None, target: str = ".", stellar: bool = False,
-             stellar_task_id: int | None = None) -> dict[str, Any]:
+             stellar_task_id: int | None = None, max_cost_usd: float | None = None) -> dict[str, Any]:
     if kind not in TASK_KINDS:
         raise ToolError(f"kind inválido: {kind} (usa {', '.join(TASK_KINDS)})")
     root = _root(target)
@@ -123,12 +133,14 @@ def delegate(task: str, instructions: str = "", kind: str = "code", to: str | No
     orch.assign([t], forced=to)
     _refuse_dangerous(cfg, [t])
     run = orch.new_run(task, mode="delegate")
-    run = orch.execute(run, [t], verify=verify, stellar_task_ids={"t1": stellar_task_id} if stellar_task_id else None)
+    run = orch.execute(run, [t], verify=verify, stellar_task_ids={"t1": stellar_task_id} if stellar_task_id else None,
+                       max_cost_usd=_cost(max_cost_usd), replan=0)
     return _run_view(run)
 
 
 def orchestrate(goal: str, target: str = ".", base: str | None = None, parallel: int = 1, verify: str | None = None,
-                tasks: list[dict[str, Any]] | None = None, stellar: bool = False) -> dict[str, Any]:
+                tasks: list[dict[str, Any]] | None = None, stellar: bool = False, max_cost_usd: float | None = None,
+                replan: int | None = None) -> dict[str, Any]:
     root = _root(target)
     cfg, project_cfg = _effective(root, base)
     orch = _orchestrator(root, cfg, project_cfg, stellar)
@@ -142,7 +154,10 @@ def orchestrate(goal: str, target: str = ".", base: str | None = None, parallel:
         planned = orch.plan(goal, run)
     orch.assign(planned)
     _refuse_dangerous(cfg, planned)
-    run = orch.execute(run, planned, parallel=max(1, min(int(parallel or 1), MAX_PARALLEL)), verify=verify)
+    if replan is not None and not 0 <= int(replan) <= acfg.MAX_REPLAN:
+        raise ToolError(f"replan debe estar entre 0 y {acfg.MAX_REPLAN}")
+    run = orch.execute(run, planned, parallel=max(1, min(int(parallel or 1), MAX_PARALLEL)), verify=verify,
+                       max_cost_usd=_cost(max_cost_usd), replan=replan)
     return _run_view(run)
 
 
@@ -173,13 +188,17 @@ def _check_run_id(run_id: str) -> None:
         raise ToolError(f"run_id inválido: {run_id!r}")
 
 
-def run_detail(run_id: str, target: str = ".") -> dict[str, Any]:
+def run_detail(run_id: str, target: str = ".", events_limit: int = 50) -> dict[str, Any]:
     _check_run_id(run_id)
     root = _root(target)
+    events, _ = read_events(root, run_id)
     try:
-        return _run_view(load_run(root, run_id))
-    except (OSError, ValueError, KeyError) as exc:
+        view = _run_view(load_run(root, run_id))
+    except (OSError, ValueError, KeyError, OrchestratorError) as exc:
+        if events:  # still planning: no run.json yet, but progress exists
+            return {"run_id": run_id, "status": "planning", "events": events[-events_limit:]}
         raise ToolError(f"run no encontrado: {run_id}") from exc
+    return view | {"events": events[-max(0, min(events_limit, 500)):]}
 
 
 def _guard(fn, *args, **kwargs) -> str:
@@ -219,17 +238,21 @@ def build_server():
     @server.tool()
     async def devflow_delegate(task: str, instructions: str = "", kind: str = "code", to: str | None = None,
                                acceptance: list[str] | None = None, files: list[str] | None = None, verify: str | None = None,
-                               target: str = ".", stellar: bool = False, stellar_task_id: int | None = None) -> str:
+                               target: str = ".", stellar: bool = False, stellar_task_id: int | None = None,
+                               max_cost_usd: float | None = None) -> str:
         """Delega UNA tarea a un agente en su propio worktree/rama. kind: code|test|review|docs|analysis|refactor.
         verify: comando que DevFlow ejecuta después (evidencia verificada). Devuelve rama, commit, verificación y reporte."""
-        return await call(delegate, task, instructions, kind, to, acceptance, files, verify, target, stellar, stellar_task_id)
+        return await call(delegate, task, instructions, kind, to, acceptance, files, verify, target, stellar, stellar_task_id, max_cost_usd)
 
     @server.tool()
     async def devflow_orchestrate(goal: str, target: str = ".", base: str | None = None, parallel: int = 1, verify: str | None = None,
-                                  tasks: list[dict[str, Any]] | None = None, stellar: bool = False) -> str:
+                                  tasks: list[dict[str, Any]] | None = None, stellar: bool = False,
+                                  max_cost_usd: float | None = None, replan: int | None = None) -> str:
         """Planifica (o usa `tasks` ya revisadas: id,title,instructions,kind,acceptance,provider,depends_on) y ejecuta
-        las tareas en worktrees aislados, en paralelo hasta `parallel` (máx. 4). Sin preguntas: supuestos explícitos."""
-        return await call(orchestrate, goal, target, base, parallel, verify, tasks, stellar)
+        las tareas en worktrees aislados, en paralelo hasta `parallel` (máx. 4). Sin preguntas: supuestos explícitos.
+        max_cost_usd: tope de costo reportado (las tareas restantes se omiten). replan: rondas (0-3) en que el base
+        propone tareas de reemplazo para las fallidas."""
+        return await call(orchestrate, goal, target, base, parallel, verify, tasks, stellar, max_cost_usd, replan)
 
     @server.tool()
     async def devflow_integrate(run_id: str, target: str = ".", resolve: bool = True, resolver: str | None = None,
@@ -245,9 +268,10 @@ def build_server():
         return await call(runs, target, limit)
 
     @server.tool()
-    async def devflow_run(run_id: str, target: str = ".") -> str:
-        """Detalle de un run: tareas, ramas, commits, verificación, evidencia y resumen."""
-        return await call(run_detail, run_id, target)
+    async def devflow_run(run_id: str, target: str = ".", events_limit: int = 50) -> str:
+        """Detalle de un run: tareas, ramas, commits, verificación, evidencia, costo, re-planificaciones, resumen y los
+        últimos eventos de progreso (sirve para seguir un run en curso)."""
+        return await call(run_detail, run_id, target, events_limit)
 
     return server
 

@@ -17,11 +17,13 @@ from .base import (
     CAP_CODE_EDIT, CAP_CODE_PATCH, AgentResult, AgentTask, can_handle, extract_diff,
     parse_plan, redact_obj, redact_text,
 )
-from .briefs import planning_prompt, repo_context, task_brief
+from .briefs import planning_prompt, replan_prompt, repo_context, task_brief
 from .stellar_link import StellarLink
 
 RUN_SCHEMA = "devflow.agent-run"
 _GIT_LOCK = threading.Lock()  # concurrent `git worktree add`/merge on one repo can race on .git locks
+_EVENT_LOCK = threading.Lock()
+MAX_REPLAN_TASKS = 4
 MAX_QUESTION_ROUNDS = 2
 
 
@@ -128,7 +130,9 @@ class Orchestrator:
             allow_q = round_ < MAX_QUESTION_ROUNDS and not no_more_questions
             prompt = planning_prompt(goal, context, self.agents_summary(), answers, base_id=self.base, allow_questions=allow_q)
             self.ui.info(f"[{self.base}] planificando…")
+            self.event(run, "planning", base=self.base, round=round_)
             result = base.run(prompt, self.repo, timeout_s=min(int(getattr(base, "timeout_s", 600)), 900), read_only=True)
+            run["cost_usd"] = round(float(run.get("cost_usd") or 0) + float(result.cost_usd or 0), 6)
             if not result.ok:
                 raise OrchestratorError(f"el modelo base {self.base} falló al planificar: {result.error}")
             plan = parse_plan(result.output)
@@ -186,21 +190,24 @@ class Orchestrator:
         return {
             "schema": RUN_SCHEMA, "schema_version": 1, "run_id": new_run_id(goal), "mode": mode, "goal": goal,
             "base": self.base, "repo": str(self.repo), "base_ref": ws.head_ref(self.repo), "created_at": now_iso(),
-            "status": "planning", "tasks": [], "answers": [], "assumptions": [],
+            "status": "planning", "tasks": [], "answers": [], "assumptions": [], "cost_usd": 0.0,
             "sync": {"stellar": "disabled", "errors": []},
         }
 
     def execute(self, run: dict[str, Any], tasks: list[AgentTask], *, parallel: int = 1, verify: str | None = None,
-                stellar_task_ids: dict[str, int] | None = None) -> dict[str, Any]:
+                stellar_task_ids: dict[str, int] | None = None, max_cost_usd: float | None = None,
+                replan: int | None = None) -> dict[str, Any]:
         verify = verify or self.cfg.get("verify")
+        run["max_cost_usd"] = max_cost_usd if max_cost_usd is not None else self.cfg.get("max_cost_usd")
+        rounds = self.cfg.get("replan", 0) if replan is None else replan
+        run.setdefault("cost_usd", 0.0)
         dirty = ws.dirty_files(self.repo)
         if dirty:
             run["assumptions"].append(f"Cambios sin commit en el árbol del usuario NO se incluyen en los worktrees ({len(dirty)} archivos)")
             self.ui.info(f"Aviso: {len(dirty)} archivos sin commit no llegan a los agentes (parten de {run['base_ref'][:8]}).")
-        run["tasks"] = [{**t.to_dict(), "model": self.providers[t.provider].model, "status": "planned", "branch": None, "worktree": None,
-                         "commit": None, "diff_stat": None, "verification": None, "evidence": [], "result": None,
-                         "stellar_task_id": (stellar_task_ids or {}).get(t.id)} for t in tasks]
-        recs = {r["id"]: r for r in run["tasks"]}
+        run["tasks"] = []
+        recs: dict[str, dict[str, Any]] = {}
+        self._add_records(run, recs, tasks, stellar_task_ids)
         run["status"] = "running"
         run["verify"] = verify
         if self.stellar:
@@ -209,14 +216,59 @@ class Orchestrator:
             for r in run["tasks"]:
                 self.stellar.plan_task(run, r)
         self._save(run)
+        self.event(run, "run_started", tasks=[t.id for t in tasks], max_cost_usd=run["max_cost_usd"], replan=rounds)
 
-        for wave in _topological_waves(tasks):
+        self._run_waves(run, tasks, recs, parallel, verify)
+        for round_ in range(1, max(0, int(rounds or 0)) + 1):
+            if not self._needs_replan(run) or self._over_budget(run):
+                break
+            new_tasks = self.replan(run, recs, round_)
+            if not new_tasks:
+                break
+            self._add_records(run, recs, new_tasks, None)
+            if self.stellar:
+                for t in new_tasks:
+                    self.stellar.plan_task(run, recs[t.id])
+            self._save(run)
+            self._run_waves(run, new_tasks, recs, parallel, verify)
+
+        counts: dict[str, int] = {}
+        for r in run["tasks"]:
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
+        run["counts"] = counts
+        live = [r for r in run["tasks"] if not r.get("superseded_by")]
+        ok = sum(1 for r in live if r["status"] == "succeeded")
+        run["status"] = "completed" if live and ok == len(live) else "failed" if ok == 0 else "partial"
+        run["finished_at"] = now_iso()
+        if self.stellar:
+            self.stellar.complete_run(run)
+            self.stellar.close()
+            run["sync"]["errors"] = self.stellar.errors
+            run["sync"]["stellar"] = "pending_sync" if self.stellar.errors else "synced"
+        self._save(run)
+        self.event(run, "run_finished", status=run["status"], counts=counts, cost_usd=round(run["cost_usd"], 4))
+        return run
+
+    def _add_records(self, run: dict[str, Any], recs: dict[str, dict[str, Any]], tasks: list[AgentTask],
+                     stellar_task_ids: dict[str, int] | None) -> None:
+        for t in tasks:
+            rec = {**t.to_dict(), "model": self.providers[t.provider].model, "status": "planned", "branch": None, "worktree": None,
+                   "commit": None, "diff_stat": None, "verification": None, "evidence": [], "result": None,
+                   "stellar_task_id": (stellar_task_ids or {}).get(t.id)}
+            run["tasks"].append(rec)
+            recs[t.id] = rec
+
+    def _run_waves(self, run: dict[str, Any], tasks: list[AgentTask], recs: dict[str, dict[str, Any]], parallel: int,
+                   verify: str | None) -> None:
+        done_before = {rid for rid, r in recs.items() if r["status"] not in {"planned"}}
+        for wave in _topological_waves(tasks, done=done_before):
             runnable = []
             for t in wave:
                 failed_deps = [d for d in t.depends_on if recs[d]["status"] != "succeeded"]
                 if failed_deps:
                     recs[t.id]["status"] = "skipped"
                     recs[t.id]["result"] = {"error": {"code": "DEPENDENCY_FAILED", "message": f"dependencias sin éxito: {failed_deps}"}}
+                    self.event(run, "task_skipped", task=t.id, reason="dependency_failed", deps=failed_deps)
                 else:
                     runnable.append(t)
             if parallel > 1 and len(runnable) > 1:
@@ -227,26 +279,105 @@ class Orchestrator:
                     self._run_task(run, t, recs, verify)
             self._save(run)
 
-        counts: dict[str, int] = {}
-        for r in run["tasks"]:
-            counts[r["status"]] = counts.get(r["status"], 0) + 1
-        run["counts"] = counts
-        ok = counts.get("succeeded", 0)
-        run["status"] = "completed" if ok == len(run["tasks"]) else "failed" if ok == 0 else "partial"
-        run["finished_at"] = now_iso()
-        if self.stellar:
-            self.stellar.complete_run(run)
-            self.stellar.close()
-            run["sync"]["errors"] = self.stellar.errors
-            run["sync"]["stellar"] = "pending_sync" if self.stellar.errors else "synced"
-        self._save(run)
-        return run
+    # ── progress events (streamed to events.jsonl; `devflow orquestar --seguir <run>`) ──
+    def event(self, run: dict[str, Any], name: str, /, **data: Any) -> None:
+        d = runs_dir(self.root) / run["run_id"]
+        d.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(redact_obj({"ts": now_iso(), "event": name, **data}), ensure_ascii=False, default=str)
+        with _EVENT_LOCK, (d / "events.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+    # ── cost budget ──
+    def _add_cost(self, run: dict[str, Any], cost: float | None) -> None:
+        with _EVENT_LOCK:
+            if cost is None:
+                run["cost_unknown"] = run.get("cost_unknown", 0) + 1
+            else:
+                run["cost_usd"] = round(float(run.get("cost_usd") or 0) + float(cost), 6)
+
+    def _over_budget(self, run: dict[str, Any]) -> bool:
+        limit = run.get("max_cost_usd")
+        return bool(limit) and float(run.get("cost_usd") or 0) >= float(limit)
+
+    # ── 4. re-plan after failures ──
+    def _needs_replan(self, run: dict[str, Any]) -> bool:
+        return any(r["status"] in {"failed", "skipped"} and not r.get("superseded_by") for r in run["tasks"])
+
+    def replan(self, run: dict[str, Any], recs: dict[str, dict[str, Any]], round_: int) -> list[AgentTask]:
+        """Ask the base (read-only) for replacement tasks given what succeeded and what failed."""
+        base = self.providers[self.base]
+        open_ids = [r["id"] for r in run["tasks"] if r["status"] in {"failed", "skipped"} and not r.get("superseded_by")]
+        prompt = replan_prompt(run, self.agents_summary(), base_id=self.base, round_=round_)
+        self.ui.info(f"[{self.base}] re-planificando ({len(open_ids)} tarea(s) sin éxito, ronda {round_})…")
+        self.event(run, "replan_started", round=round_, open=open_ids)
+        result = base.run(prompt, self.repo, timeout_s=min(int(getattr(base, "timeout_s", 600)), 900), read_only=True)
+        self._add_cost(run, result.cost_usd)
+        plan = parse_plan(result.output) if result.ok else None
+        entry: dict[str, Any] = {"round": round_, "open": open_ids, "tasks": [], "notes": []}
+        run.setdefault("replans", []).append(entry)
+        if not plan:
+            entry["notes"].append("el base no devolvió un DEVFLOW_PLAN válido" if result.ok else f"el base falló: {result.error}")
+            self.event(run, "replan_finished", round=round_, tasks=[], note=entry["notes"][-1])
+            return []
+        entry["notes"] = [str(a) for a in plan.get("assumptions") or []][:10]
+        succeeded = {rid for rid, r in recs.items() if r["status"] == "succeeded"}
+        new: list[AgentTask] = []
+        replaces: dict[str, list[str]] = {}
+        raw_tasks = [x for x in plan.get("tasks") or [] if isinstance(x, dict)][:MAX_REPLAN_TASKS]
+        id_map = {str(x.get("id") or f"t{i + 1}"): f"r{round_}-{AgentTask.from_dict(x, i).id}" for i, x in enumerate(raw_tasks)}
+        for i, raw in enumerate(raw_tasks):
+            t = AgentTask.from_dict(raw, i)
+            t.id = id_map[str(raw.get("id") or f"t{i + 1}")]
+            t.depends_on = [id_map.get(d, d) for d in t.depends_on]
+            bad = [d for d in t.depends_on if d not in succeeded and d not in id_map.values()]
+            if bad:
+                entry["notes"].append(f"{t.id} descartada: depende de {bad} (solo se admiten tareas con éxito o nuevas)")
+                continue
+            new.append(t)
+            replaces[t.id] = [str(x) for x in raw.get("replaces") or [] if str(x) in open_ids]
+        try:
+            self.assign(new)
+            self._enforce_safe_providers(run, new)
+        except OrchestratorError as exc:
+            entry["notes"].append(f"plan descartado: {exc}")
+            self.event(run, "replan_finished", round=round_, tasks=[], note=str(exc))
+            return []
+        for t in new:
+            for old in replaces[t.id]:
+                recs[old].setdefault("superseded_by", []).append(t.id)
+        # Failed/skipped tasks the model did not explicitly replace are considered covered by this round.
+        if new and not any(replaces.values()):
+            for old in open_ids:
+                recs[old]["superseded_by"] = [t.id for t in new]
+        entry["tasks"] = [t.to_dict() | {"replaces": replaces[t.id]} for t in new]
+        self.event(run, "replan_finished", round=round_, tasks=[t.id for t in new])
+        return new
+
+    def _enforce_safe_providers(self, run: dict[str, Any], tasks: list[AgentTask]) -> None:
+        """Re-planned tasks run without a new human confirmation, so they may only use agents that were
+        already part of the confirmed run, or sandboxed ones."""
+        from . import config as acfg
+        approved = {r["provider"] for r in run["tasks"]}
+        for t in tasks:
+            pcfg = (self.cfg.get("providers") or {}).get(t.provider) or {}
+            if acfg.is_dangerous(pcfg) and t.provider not in approved:
+                raise OrchestratorError(f"{t.provider} corre sin sandbox y no estaba en el run confirmado")
 
     def _run_task(self, run: dict[str, Any], task: AgentTask, recs: dict[str, dict[str, Any]], verify: str | None) -> None:
         rec = recs[task.id]
         provider = self.providers[task.provider]
+        if self._over_budget(run):
+            rec["status"] = "skipped"
+            rec["result"] = {"ok": False, "error": {"code": "BUDGET_EXCEEDED",
+                                                    "message": f"presupuesto agotado: ${run['cost_usd']:.4f} de ${float(run['max_cost_usd']):.2f}"}}
+            self.ui.info(f"[{task.provider}] {task.id} → omitida (presupuesto agotado)")
+            self.event(run, "task_skipped", task=task.id, reason="budget_exceeded", cost_usd=run["cost_usd"])
+            if self.stellar:
+                self.stellar.record_task(run, rec)
+            return
         started = time.monotonic()
         rec["started_at"] = now_iso()
+        self.event(run, "task_started", task=task.id, title=task.title, provider=task.provider, kind=task.kind)
         try:
             base_ref = run["base_ref"]
             if task.depends_on:
@@ -265,6 +396,7 @@ class Orchestrator:
             self.ui.info(f"[{task.provider}] {task.id}: {task.title}")
             prompt = task_brief(task, goal=run["goal"], run_id=run["run_id"], provider_caps=provider.capabilities(), workdir=worktree)
             result: AgentResult = provider.run(prompt, worktree)
+            self._add_cost(run, result.cost_usd)
             if result.ok and task.edits and CAP_CODE_EDIT not in provider.capabilities() and CAP_CODE_PATCH in provider.capabilities():
                 diff = extract_diff(result.output)
                 if not diff:
@@ -299,6 +431,9 @@ class Orchestrator:
         rec["duration_s"] = round(time.monotonic() - started, 1)
         rec["finished_at"] = now_iso()
         self.ui.info(f"[{task.provider}] {task.id} → {rec['status']} ({rec['duration_s']}s)")
+        self.event(run, "task_finished", task=task.id, status=rec["status"], duration_s=rec["duration_s"], commit=rec.get("commit"),
+                   verification=(rec.get("verification") or {}).get("passed"), cost_usd=(rec.get("result") or {}).get("cost_usd"),
+                   run_cost_usd=run.get("cost_usd"))
         if self.stellar:
             self.stellar.record_task(run, rec)
 
@@ -312,9 +447,9 @@ def _dedupe_ids(tasks: list[AgentTask]) -> list[AgentTask]:
     return tasks
 
 
-def _topological_waves(tasks: list[AgentTask]) -> list[list[AgentTask]]:
+def _topological_waves(tasks: list[AgentTask], done: set[str] | None = None) -> list[list[AgentTask]]:
     pending = {t.id: t for t in tasks}
-    done: set[str] = set()
+    done = set(done or ())
     waves = []
     while pending:
         wave = [t for t in pending.values() if all(d in done for d in t.depends_on)]
@@ -325,6 +460,66 @@ def _topological_waves(tasks: list[AgentTask]) -> list[list[AgentTask]]:
             done.add(t.id)
             del pending[t.id]
     return waves
+
+
+def read_events(root: Path, run_id: str, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+    """Events appended after byte `offset`; returns (events, new_offset). Partial trailing lines wait for the next read."""
+    path = runs_dir(root) / run_id / "events.jsonl"
+    if not path.exists():
+        return [], offset
+    with path.open("rb") as fh:
+        fh.seek(offset)
+        chunk = fh.read()
+    complete = chunk[: chunk.rfind(b"\n") + 1]
+    events = []
+    for line in complete.decode("utf-8", errors="replace").splitlines():
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return events, offset + len(complete)
+
+
+def format_event(ev: dict[str, Any]) -> str:
+    ts = str(ev.get("ts", ""))[11:19]
+    kind = ev.get("event")
+    if kind == "planning":
+        return f"{ts} … {ev.get('base')} planificando"
+    if kind == "run_started":
+        extra = f" · tope ${ev['max_cost_usd']}" if ev.get("max_cost_usd") else ""
+        return f"{ts} ▶ run iniciado: {len(ev.get('tasks') or [])} tarea(s){extra}"
+    if kind == "task_started":
+        return f"{ts} → {ev['task']} [{ev.get('kind')}] {ev.get('provider')}: {ev.get('title')}"
+    if kind == "task_finished":
+        v = ev.get("verification")
+        vtxt = "" if v is None else (" · verificación OK" if v else " · verificación FALLÓ")
+        cost = f" · ${ev['cost_usd']:.4f}" if isinstance(ev.get("cost_usd"), (int, float)) else ""
+        return f"{ts} ✓ {ev['task']} {ev.get('status')} ({ev.get('duration_s')}s){vtxt}{cost}" if ev.get("status") == "succeeded" \
+            else f"{ts} ✗ {ev['task']} {ev.get('status')} ({ev.get('duration_s')}s){vtxt}{cost}"
+    if kind == "task_skipped":
+        return f"{ts} · {ev['task']} omitida ({ev.get('reason')})"
+    if kind == "replan_started":
+        return f"{ts} ↻ re-planificando ronda {ev.get('round')}: {', '.join(ev.get('open') or [])}"
+    if kind == "replan_finished":
+        return f"{ts} ↻ ronda {ev.get('round')}: {', '.join(ev.get('tasks') or []) or 'sin tareas nuevas'}" + (f" ({ev['note']})" if ev.get("note") else "")
+    if kind == "run_finished":
+        return f"{ts} ■ run {ev.get('status')} · costo reportado ${float(ev.get('cost_usd') or 0):.4f}"
+    return f"{ts} {kind}"
+
+
+def follow_run(root: Path, run_id: str, emit, *, poll_s: float = 1.0, timeout_s: float | None = None, sleep=time.sleep) -> str | None:
+    """Print events of a run as they are written (from another process, e.g. an MCP-launched run) until it finishes."""
+    offset, waited = 0, 0.0
+    while True:
+        events, offset = read_events(root, run_id, offset)
+        for ev in events:
+            emit(format_event(ev))
+            if ev.get("event") == "run_finished":
+                return ev.get("status")
+        if timeout_s is not None and waited >= timeout_s:
+            return None
+        sleep(poll_s)
+        waited += poll_s
 
 
 def cleanup_run(root: Path, run_id: str) -> list[str]:
@@ -341,16 +536,24 @@ def cleanup_run(root: Path, run_id: str) -> list[str]:
 def summary_markdown(run: dict[str, Any]) -> str:
     lines = [f"# DevFlow agent run {run['run_id']}", "", f"- Objetivo: {run['goal']}", f"- Modelo base: {run.get('base')}",
              f"- Estado: **{run['status']}**", f"- Base: `{str(run.get('base_ref'))[:12]}`", f"- StellarCode: {run.get('sync', {}).get('stellar')}"]
+    if run.get("cost_usd") or run.get("max_cost_usd"):
+        cap = f" de ${float(run['max_cost_usd']):.2f}" if run.get("max_cost_usd") else ""
+        unknown = f" ({run['cost_unknown']} llamada(s) sin costo reportado)" if run.get("cost_unknown") else ""
+        lines.append(f"- Costo reportado por los agentes: ${float(run.get('cost_usd') or 0):.4f}{cap}{unknown}")
     if run.get("assumptions"):
         lines += ["", "## Supuestos", *[f"- {a}" for a in run["assumptions"]]]
     if run.get("answers"):
         lines += ["", "## Preguntas y respuestas", *[f"- **{a['question']}** — {a['answer'] or '(sin respuesta)'}" for a in run["answers"]]]
+    for rp in run.get("replans") or []:
+        lines += ["", f"## Re-planificación ronda {rp['round']}", f"- Sin éxito: {', '.join(rp['open'])}",
+                  f"- Tareas nuevas: {', '.join(t['id'] for t in rp['tasks']) or 'ninguna'}", *[f"- {n}" for n in rp.get("notes") or []]]
     lines += ["", "## Tareas", "", "| Tarea | Agente | Estado | Rama | Commit | Verificación |", "|---|---|---|---|---|---|"]
     for t in run["tasks"]:
         v = t.get("verification")
         vtxt = "—" if not v else ("OK" if v["passed"] else f"FALLÓ (exit {v['exit_code']})")
         key = f" ({t['stellar_task_key']})" if t.get("stellar_task_key") else ""
-        lines.append(f"| {t['id']}{key} {t['title']} | {t.get('provider')} | {t['status']} | `{t.get('branch') or '-'}` | `{(t.get('commit') or '-')[:10]}` | {vtxt} |")
+        status = t["status"] + (f" → {', '.join(t['superseded_by'])}" if t.get("superseded_by") else "")
+        lines.append(f"| {t['id']}{key} {t['title']} | {t.get('provider')} | {status} | `{t.get('branch') or '-'}` | `{(t.get('commit') or '-')[:10]}` | {vtxt} |")
     for t in run["tasks"]:
         rep = ((t.get("result") or {}).get("report") or {})
         err = (t.get("result") or {}).get("error")
