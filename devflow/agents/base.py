@@ -15,6 +15,7 @@ CAP_PLAN = "plan"            # can act as base model / produce DEVFLOW_PLAN
 CAP_CODE_EDIT = "code.edit"  # edits files in its working directory itself
 CAP_CODE_PATCH = "code.patch"  # returns a unified diff DevFlow applies
 CAP_CODE_RUN = "code.run"    # can run commands (tests) in its sandbox
+CAP_SESSION = "chat.session"  # can resume a previous conversation by session id (cheaper multi-turn chat)
 
 TASK_KINDS = ("code", "test", "review", "docs", "analysis", "refactor")
 # Kinds that are expected to modify the repository.
@@ -106,7 +107,11 @@ class AgentProvider(Protocol):
 
     def capabilities(self) -> set[str]: ...
     def available(self) -> AgentHealth: ...
-    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None) -> AgentResult: ...
+    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None, read_only: bool = False,
+            session_id: str | None = None) -> AgentResult:
+        """read_only: the agent must not modify `workdir` (planning/chat in the user's checkout).
+        session_id: resume that conversation (only providers declaring CAP_SESSION use it)."""
+        ...
 
 
 def can_handle(provider: AgentProvider, task: AgentTask) -> bool:

@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from ..providers import ProviderErrorCode as E
 from .base import (
-    CAP_CHAT, CAP_CODE_EDIT, CAP_CODE_PATCH, CAP_CODE_RUN, CAP_PLAN,
+    CAP_CHAT, CAP_CODE_EDIT, CAP_CODE_PATCH, CAP_CODE_RUN, CAP_PLAN, CAP_SESSION,
     AgentError, AgentHealth, AgentResult, clip, parse_report,
 )
 
@@ -65,10 +65,11 @@ class _CliAdapter:
             return AgentHealth(self.id, False, f"no responde a --version: {exc}")
         return AgentHealth(self.id, True, binary, version)
 
-    def _exec(self, cmd: list[str], workdir: Path, stdin: str | None, timeout_s: int | None) -> tuple[subprocess.CompletedProcess | None, AgentResult | None, float]:
+    def _exec(self, cmd: list[str], workdir: Path, stdin: str | None, timeout_s: int | None,
+              env: dict[str, str] | None = None) -> tuple[subprocess.CompletedProcess | None, AgentResult | None, float]:
         start = time.monotonic()
         try:
-            proc = _run(cmd, cwd=workdir, stdin=stdin, timeout_s=timeout_s or self.timeout_s)
+            proc = _run(cmd, cwd=workdir, stdin=stdin, timeout_s=timeout_s or self.timeout_s, env=env)
         except FileNotFoundError:
             return None, AgentResult.failure(self.id, E.PROVIDER_UNAVAILABLE, f"`{cmd[0]}` no encontrado"), 0.0
         except subprocess.TimeoutExpired:
@@ -89,12 +90,14 @@ class ClaudeCodeAdapter(_CliAdapter):
 
     type = "claude_code"
     default_command = "claude"
-    caps = {CAP_CHAT, CAP_PLAN, CAP_CODE_EDIT, CAP_CODE_RUN}
+    caps = {CAP_CHAT, CAP_PLAN, CAP_CODE_EDIT, CAP_CODE_RUN, CAP_SESSION}
 
-    def build_command(self) -> list[str]:
+    def build_command(self, *, read_only: bool = False, session_id: str | None = None) -> list[str]:
         cmd = [self._binary() or self.command, "-p", "--output-format", "json"]
-        mode = self.cfg.get("permission_mode") or "acceptEdits"
+        mode = "plan" if read_only else (self.cfg.get("permission_mode") or "acceptEdits")
         cmd += ["--permission-mode", str(mode)]
+        if session_id:
+            cmd += ["--resume", str(session_id)]
         if self.model:
             cmd += ["--model", str(self.model)]
         tools = self.cfg.get("allowed_tools") or []
@@ -102,8 +105,9 @@ class ClaudeCodeAdapter(_CliAdapter):
             cmd += ["--allowedTools", ",".join(str(t) for t in tools)]
         return cmd
 
-    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None) -> AgentResult:
-        proc, failed, duration = self._exec(self.build_command(), workdir, prompt, timeout_s)
+    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None, read_only: bool = False,
+            session_id: str | None = None) -> AgentResult:
+        proc, failed, duration = self._exec(self.build_command(read_only=read_only, session_id=session_id), workdir, prompt, timeout_s)
         if failed:
             return failed
         assert proc is not None
@@ -131,18 +135,20 @@ class CodexAdapter(_CliAdapter):
     default_command = "codex"
     caps = {CAP_CHAT, CAP_PLAN, CAP_CODE_EDIT, CAP_CODE_RUN}
 
-    def build_command(self, workdir: Path, last_message: Path) -> list[str]:
-        cmd = [self._binary() or self.command, "exec", "-C", str(workdir), "-s", str(self.cfg.get("sandbox") or "workspace-write"),
+    def build_command(self, workdir: Path, last_message: Path, *, read_only: bool = False) -> list[str]:
+        sandbox = "read-only" if read_only else str(self.cfg.get("sandbox") or "workspace-write")
+        cmd = [self._binary() or self.command, "exec", "-C", str(workdir), "-s", sandbox,
                "--skip-git-repo-check", "-o", str(last_message)]
         if self.model:
             cmd += ["-m", str(self.model)]
         cmd.append("-")  # prompt from stdin
         return cmd
 
-    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None) -> AgentResult:
+    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None, read_only: bool = False,
+            session_id: str | None = None) -> AgentResult:
         with tempfile.TemporaryDirectory(prefix="devflow-codex-") as tmp:
             last = Path(tmp) / "last.txt"
-            proc, failed, duration = self._exec(self.build_command(workdir, last), workdir, prompt, timeout_s)
+            proc, failed, duration = self._exec(self.build_command(workdir, last, read_only=read_only), workdir, prompt, timeout_s)
             if failed:
                 return failed
             assert proc is not None
@@ -172,13 +178,16 @@ class CommandAdapter(_CliAdapter):
         found = shutil.which(self.command)
         return AgentHealth(self.id, bool(found), found or f"`{self.command}` no está en PATH")
 
-    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None) -> AgentResult:
+    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None, read_only: bool = False,
+            session_id: str | None = None) -> AgentResult:
+        # Generic CLIs have no portable read-only switch: DEVFLOW_READ_ONLY=1 tells wrappers to honor it.
         with tempfile.TemporaryDirectory(prefix="devflow-cmd-") as tmp:
             pfile = Path(tmp) / "prompt.md"
             pfile.write_text(prompt, encoding="utf-8")
             uses_file = any("{prompt_file}" in a for a in self.argv)
             cmd = [a.replace("{prompt_file}", str(pfile)) for a in self.argv]
-            proc, failed, duration = self._exec(cmd, workdir, None if uses_file else prompt, timeout_s)
+            env = {**os.environ, "DEVFLOW_READ_ONLY": "1"} if read_only else None
+            proc, failed, duration = self._exec(cmd, workdir, None if uses_file else prompt, timeout_s, env)
         if failed:
             return failed
         assert proc is not None
@@ -238,7 +247,9 @@ class OpenAICompatibleAdapter:
             return AgentHealth(self.id, False, f"modelo {self.model} no está en el endpoint (hay: {', '.join(models[:8])})")
         return AgentHealth(self.id, True, self.base_url, self.model)
 
-    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None) -> AgentResult:
+    def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None, read_only: bool = False,
+            session_id: str | None = None) -> AgentResult:
+        # No file access at all, so read_only always holds; sessions are replayed by the caller.
         if not self.model:
             return AgentResult.failure(self.id, E.INVALID_INPUT, "falta `model` en la configuración del proveedor")
         body = {"model": self.model, "messages": [{"role": "user", "content": prompt}], "temperature": float(self.cfg.get("temperature", 0.2))}

@@ -124,7 +124,7 @@ class Orchestrator:
             allow_q = round_ < MAX_QUESTION_ROUNDS and not no_more_questions
             prompt = planning_prompt(goal, context, self.agents_summary(), answers, base_id=self.base, allow_questions=allow_q)
             self.ui.info(f"[{self.base}] planificando…")
-            result = base.run(prompt, self.repo, timeout_s=min(int(getattr(base, "timeout_s", 600)), 900))
+            result = base.run(prompt, self.repo, timeout_s=min(int(getattr(base, "timeout_s", 600)), 900), read_only=True)
             if not result.ok:
                 raise OrchestratorError(f"el modelo base {self.base} falló al planificar: {result.error}")
             plan = parse_plan(result.output)

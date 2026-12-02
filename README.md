@@ -216,6 +216,7 @@ devflow /siguiente
 devflow stellar-sync --dry-run
 devflow /time summary
 devflow agentes add claude_code
+devflow            # conversa con el modelo base
 devflow orquestar "<objetivo>" --verify "pytest -q"
 devflow skills instalar
 ```

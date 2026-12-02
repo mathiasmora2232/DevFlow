@@ -4,7 +4,18 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Added
+
+- `devflow` without arguments (or `devflow chat`) opens a conversation with the base model; it proposes `orquestar`/`delegar` actions that run only after confirmation (DEVFLOW-ORQ-009).
+- `devflow mcp-server`: DevFlow as a stdio MCP server so Claude Code/Codex delegate by tool call (`claude mcp add devflow -- devflow mcp-server`) (DEVFLOW-ORQ-010).
+
+### Changed
+
+- The base model plans and chats in read-only mode (`claude --permission-mode plan`, `codex -s read-only`, `DEVFLOW_READ_ONLY=1` for command agents); previously planning could edit the checkout.
+
 ### Fixed
+
+- `McpSession.close()` shuts down cleanly (no pending-task warnings) and JSON-RPC errors (unknown tool, invalid params) fail fast without retries.
 
 - StellarCode MCP: orchestrator runs reuse one persistent MCP session (`devflow.mcp_session.McpSession`) with backoff/reconnect on HTTP 429 instead of opening a session per call; rate-limit errors are reported as `RATE_LIMITED` with a clear hint (production limits `/mcp` to 120 requests per 15 min per IP).
 

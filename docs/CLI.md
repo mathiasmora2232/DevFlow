@@ -27,6 +27,7 @@ devflow /secretos
 ## Agentes y orquestación
 
 ```bash
+devflow                                    # chat con el modelo base (propone y lanza orquestar/delegar)
 devflow agentes add claude_code            # el primero queda como modelo base
 devflow agentes add codex                  # al agregar otro, pregunta cuál es el base
 devflow agentes add openai_compatible --id local --model qwen2.5-coder:14b --base-url http://localhost:11434/v1
@@ -39,6 +40,7 @@ devflow orquestar "Agregar exportación CSV con tests" --verify "pytest -q" [--a
 devflow orquestar --list | --show <run> | --cleanup <run> | --sync <run>
 
 devflow skills instalar [--scope user]    # skills DevFlow visibles para Claude Code
+claude mcp add devflow -- devflow mcp-server   # Claude Code delega vía tools devflow_*
 ```
 
 Ver `docs/AGENT_ORCHESTRATION.md`.

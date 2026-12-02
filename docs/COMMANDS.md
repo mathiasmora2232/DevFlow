@@ -31,10 +31,12 @@ Los slash commands son la interfaz humana/canónica. El CLI v0.5 acepta directam
 | `/validar` | `validate` | `configuracion` |
 | `/findings` | `findings` | `findings` |
 | `/gate` | `gate` | `gate` |
+| `/chat` | `chat`, `conversar`, `devflow` sin argumentos | `orquestar` |
 | `/agentes` | `agentes`, `agents` | `orquestar` |
 | `/delegar` | `delegar`, `delegate` | `orquestar` |
 | `/orquestar` | `orquestar`, `orchestrate` | `orquestar` |
 | `/skills` | `skills` | `router` |
+| — | `mcp-server` | `orquestar` |
 
 ## Skills disponibles; automatización CLI/provider pendiente
 
