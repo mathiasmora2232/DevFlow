@@ -146,15 +146,35 @@ def orchestrate(goal: str, target: str = ".", base: str | None = None, parallel:
     return _run_view(run)
 
 
+def integrate(run_id: str, target: str = ".", resolve: bool = True, resolver: str | None = None, onto: str | None = None,
+              verify: str | None = None, stellar: bool = False) -> dict[str, Any]:
+    from .integrate import integrate_run, pick_resolver
+    _check_run_id(run_id)
+    root = _root(target)
+    cfg, project_cfg = _effective(root)
+    providers = {pid: build_provider(pid, p) for pid, p in cfg["providers"].items()}
+    chosen = pick_resolver(providers, resolver, cfg.get("base")) if resolve else None
+    if chosen and acfg.is_dangerous(cfg["providers"][chosen]):
+        raise ToolError(f"{chosen} corre sin sandbox; por MCP no puede resolver conflictos (usa resolver=<otro> o resolve=false)")
+    link = _orchestrator(root, cfg, project_cfg, stellar).stellar
+    run = integrate_run(root, run_id, providers, base=cfg.get("base"), resolver=chosen, resolve=resolve, onto=onto, verify=verify,
+                        ui=SilentUI(), stellar=link)
+    return {"run_id": run_id, **run["integration"]}
+
+
 def runs(target: str = ".", limit: int = 20) -> dict[str, Any]:
     root = _root(target)
     return {"runs": [{"run_id": r["run_id"], "status": r["status"], "mode": r.get("mode"), "goal": r.get("goal"), "tasks": len(r.get("tasks", []))}
                      for r in list_runs(root)[: max(1, min(limit, 100))]]}
 
 
-def run_detail(run_id: str, target: str = ".") -> dict[str, Any]:
+def _check_run_id(run_id: str) -> None:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}", run_id or "") or ".." in run_id:
         raise ToolError(f"run_id inválido: {run_id!r}")
+
+
+def run_detail(run_id: str, target: str = ".") -> dict[str, Any]:
+    _check_run_id(run_id)
     root = _root(target)
     try:
         return _run_view(load_run(root, run_id))
@@ -180,7 +200,7 @@ def build_server():
     server = FastMCP("devflow", log_level="WARNING", instructions=(
         "DevFlow delega trabajo de código a agentes (Claude Code, Codex, modelos locales) en worktrees git aislados, "
         "verifica con el comando dado y registra evidencia y estado (StellarCode si el proyecto está enlazado). "
-        "Flujo típico: devflow_agents → devflow_plan (revisa) → devflow_orchestrate(tasks=…) o devflow_delegate por tarea. "
+        "Flujo típico: devflow_agents → devflow_plan (revisa) → devflow_orchestrate(tasks=…) o devflow_delegate por tarea → devflow_integrate(run_id). "
         "Nada se fusiona ni despliega: el resultado son ramas devflow/<run>/<tarea> para revisar."))
 
     async def call(fn, *args, **kwargs) -> str:
@@ -210,6 +230,14 @@ def build_server():
         """Planifica (o usa `tasks` ya revisadas: id,title,instructions,kind,acceptance,provider,depends_on) y ejecuta
         las tareas en worktrees aislados, en paralelo hasta `parallel` (máx. 4). Sin preguntas: supuestos explícitos."""
         return await call(orchestrate, goal, target, base, parallel, verify, tasks, stellar)
+
+    @server.tool()
+    async def devflow_integrate(run_id: str, target: str = ".", resolve: bool = True, resolver: str | None = None,
+                                onto: str | None = None, verify: str | None = None, stellar: bool = False) -> str:
+        """Integra las ramas con éxito de un run en una rama nueva devflow/<run>/integracion (worktree propio, orden de
+        dependencias). Los conflictos los resuelve un agente que edita archivos (resolve=false para no hacerlo); solo se
+        acepta si no quedan marcadores. Luego corre `verify`. No toca la rama del usuario ni hace push."""
+        return await call(integrate, run_id, target, resolve, resolver, onto, verify, stellar)
 
     @server.tool()
     async def devflow_runs(target: str = ".", limit: int = 20) -> str:

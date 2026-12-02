@@ -82,6 +82,18 @@ def list_runs(root: Path) -> list[dict[str, Any]]:
     return out
 
 
+def save_run(root: Path, run: dict[str, Any]) -> Path:
+    d = runs_dir(root) / run["run_id"]
+    d.mkdir(parents=True, exist_ok=True)
+    ignore = runs_dir(root) / ".gitignore"
+    if not ignore.exists():
+        # Local run records are not versioned: shared state lives in StellarCode, code lives in the run branches.
+        ignore.write_text("*\n", encoding="utf-8")
+    (d / "run.json").write_text(json.dumps(redact_obj(run), ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    (d / "summary.md").write_text(summary_markdown(run), encoding="utf-8")
+    return d
+
+
 class Orchestrator:
     def __init__(self, root: Path, cfg: dict[str, Any], *, ui: UI | None = None, stellar: StellarLink | None = None,
                  providers: dict[str, Any] | None = None, project_cfg: dict[str, Any] | None = None, detected: dict[str, Any] | None = None):
@@ -104,15 +116,7 @@ class Orchestrator:
         return [{"id": pid, "type": p.type, "model": p.model, "capabilities": p.capabilities()} for pid, p in self.providers.items()]
 
     def _save(self, run: dict[str, Any]) -> Path:
-        d = runs_dir(self.root) / run["run_id"]
-        d.mkdir(parents=True, exist_ok=True)
-        ignore = runs_dir(self.root) / ".gitignore"
-        if not ignore.exists():
-            # Local run records are not versioned: shared state lives in StellarCode, code lives in the run branches.
-            ignore.write_text("*\n", encoding="utf-8")
-        (d / "run.json").write_text(json.dumps(redact_obj(run), ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-        (d / "summary.md").write_text(summary_markdown(run), encoding="utf-8")
-        return d
+        return save_run(self.root, run)
 
     # ── 1. plan ──
     def plan(self, goal: str, run: dict[str, Any]) -> list[AgentTask]:
@@ -327,9 +331,10 @@ def cleanup_run(root: Path, run_id: str) -> list[str]:
     run = load_run(root, run_id)
     repo = Path(run["repo"])
     removed = []
-    for t in run["tasks"]:
-        if t.get("worktree") and ws.remove_worktree(repo, Path(t["worktree"])):
-            removed.append(t["worktree"])
+    paths = [t.get("worktree") for t in run["tasks"]] + [i.get("worktree") for i in run.get("integrations") or []]
+    for path in paths:
+        if path and ws.remove_worktree(repo, Path(path)):
+            removed.append(path)
     return removed
 
 
@@ -358,9 +363,14 @@ def summary_markdown(run: dict[str, Any]) -> str:
                     lines.append(f"- test declarado por el agente (no verificado): `{tr.get('command')}` → {tr.get('result')}")
             if err:
                 lines.append(f"Error: `{err.get('code')}` {str(err.get('message'))[:400]}")
+    if run.get("integration"):
+        from .integrate import integration_markdown
+        lines += ["", integration_markdown(run["integration"]).rstrip()]
+        return "\n".join(lines) + "\n"
     branches = [t["branch"] for t in run["tasks"] if t.get("commit")]
     if branches:
         lines += ["", "## Integración (manual, fuera del orquestador)", "", "Revisa y luego mergea o abre PR por rama:", "", "```bash",
                   *[f"git log --stat -1 {b}\ngit merge --no-ff {b}   # o: gh pr create --head {b}" for b in branches], "```",
+                  "", f"O intégralas todas en una rama nueva (con resolución asistida de conflictos): `devflow orquestar --integrar {run['run_id']}`",
                   "", f"Limpieza de worktrees: `devflow orquestar --cleanup {run['run_id']}` (las ramas se conservan)."]
     return "\n".join(lines) + "\n"

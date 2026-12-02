@@ -141,6 +141,7 @@ Precedencia: flags CLI > `.devflow.yml: agents` > `~/.devflow/agents.yml`.
 | `devflow delegar "<tarea>" [--to <id>] [--verify CMD] [--stellar]` | Primitiva: una tarea a un agente, en worktree aislado. |
 | `devflow orquestar "<objetivo>" [--yes] [--ask] [--parallel N] [--verify CMD] [--stellar]` | El base planifica, pregunta, reparte y consolida. |
 | `devflow orquestar --list` / `--show <run>` / `--cleanup <run>` / `--sync <run>` | Historial, detalle, limpieza de worktrees y reenvío a StellarCode. |
+| `devflow orquestar --integrar <run> [--resolver id] [--sin-resolver] [--sobre REF] [--verify CMD]` | Integra las ramas con éxito en `devflow/<run>/integracion` (ver 5.7). |
 | `devflow agentes route <kind> <id>` | Ruta por defecto por tipo de tarea (p. ej. `review → codex`). |
 | `devflow mcp-server` | Servidor MCP stdio para delegar por tool-call (ver 5.6). |
 | `devflow skills instalar [--scope user]` | Publica las skills en `.claude/skills/devflow-*` para que Claude Code las descubra. |
@@ -175,7 +176,8 @@ Vinculación con StellarCode: automática si `.devflow.yml` tiene `stellarcode.e
      g. StellarCode: estado → review (ok) o blocked (fallo); evidencia; tiempo
 8. Consolidación: ops/agent-runs/<run>/run.json + summary.md, y una evidencia
    resumen del run en StellarCode.
-9. Integración: queda en manos del usuario (merge/PR). DevFlow muestra los comandos.
+9. Integración: `devflow orquestar --integrar <run>` arma una rama de integración
+   (ver 5.7); fusionar en la rama del usuario o abrir el PR queda en sus manos.
 ```
 
 ### 5.3 Brief y reporte
@@ -223,9 +225,31 @@ claude mcp add devflow -- devflow mcp-server
 | `devflow_plan(goal, target, base)` | El base propone tareas; no ejecuta nada. |
 | `devflow_delegate(task, instructions, kind, to, acceptance, files, verify, target, stellar, stellar_task_id)` | Una tarea en su worktree/rama. |
 | `devflow_orchestrate(goal, target, base, parallel, verify, tasks, stellar)` | Planifica (o usa `tasks` ya revisadas) y ejecuta; `parallel` ≤ 4. |
+| `devflow_integrate(run_id, target, resolve, resolver, onto, verify, stellar)` | Integración asistida (5.7); rechaza resolvedores sin sandbox. |
 | `devflow_runs(target, limit)` / `devflow_run(run_id, target)` | Historial y detalle (ramas, commits, verificación, evidencia, resumen). |
 
 Mismo flujo y registros que la CLI, en modo no interactivo (las preguntas del base pasan a supuestos). Se rechazan agentes sin sandbox (`bypassPermissions`, `danger-full-access`) porque requieren confirmación humana. El stdout del transporte se protege (la salida de los flujos va a un buffer). Nada se fusiona ni despliega: el resultado son ramas `devflow/<run>/<tarea>`.
+
+### 5.7 Integración asistida (`--integrar`)
+
+```text
+1. Toma las tareas `succeeded` con commit, en orden de dependencias.
+2. Crea `devflow/<run>/integracion` (o `-2`, `-3`… si ya existe) en su propio worktree,
+   sobre la base del run o sobre `--sobre REF` (p. ej. `main` actualizado).
+3. Por rama: `git merge --no-ff`. Si la rama ya está contenida (dependiente que parte de
+   otra), se omite.
+4. Conflicto → un agente con code.edit (por defecto el base; `--resolver id`) recibe el
+   merge en curso y la lista de archivos. DevFlow acepta la resolución solo si el agente
+   terminó bien y no quedan marcadores <<<<<<< ======= >>>>>>>; entonces cierra el merge
+   con un commit que nombra al resolvedor. Si no, `git merge --abort` y la rama queda fuera
+   (estado `partial`). `--sin-resolver` no llama a ningún agente.
+5. `--verify` (o el verify del run) sobre el árbol integrado.
+6. Estado: integrated | partial | verify_failed | failed. Se guarda en run.json
+   (`integration`, historial en `integrations`) y summary.md; con StellarCode, evidencia
+   de proyecto. Las tareas del Kanban siguen en review.
+```
+
+Nunca toca la rama del usuario ni hace push. `--cleanup <run>` también borra los worktrees de integración (las ramas se conservan). Un resolvedor sin sandbox pide confirmación interactiva y está prohibido con `--yes` y por MCP.
 
 ## 6. StellarCode
 
@@ -270,6 +294,5 @@ ops/agent-runs/<run_id>/
 ## 9. Fuera del MVP (diseñado, no implementado)
 
 - Re-planificación dinámica a mitad del run según resultados.
-- Merge asistido de ramas del run con resolución de conflictos por un agente.
 - Presupuestos de costo/tokens por run.
 - Streaming de progreso de agentes (`stream-json`).

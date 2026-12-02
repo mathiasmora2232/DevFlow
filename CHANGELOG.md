@@ -8,6 +8,7 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 
 - `devflow` without arguments (or `devflow chat`) opens a conversation with the base model; it proposes `orquestar`/`delegar` actions that run only after confirmation (DEVFLOW-ORQ-009).
 - `devflow mcp-server`: DevFlow as a stdio MCP server so Claude Code/Codex delegate by tool call (`claude mcp add devflow -- devflow mcp-server`) (DEVFLOW-ORQ-010).
+- `devflow orquestar --integrar <run>` (and MCP `devflow_integrate`): merges a run's successful branches into a new `devflow/<run>/integracion` branch in its own worktree; conflicts can be resolved by a code-editing agent and are accepted only when no markers remain; then runs verification. The user's branch is never touched (DEVFLOW-ORQ-011).
 
 ### Changed
 

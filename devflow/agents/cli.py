@@ -251,6 +251,8 @@ def cmd_orquestar(args) -> int:
         return 0
     if args.sync:
         return _resync(root, args.sync)
+    if getattr(args, "integrate", None):
+        return _integrate(root, args)
 
     ui = TerminalUI()
     goal = args.goal or (ui.ask("¿Qué quieres lograr?") if ui.interactive else "")
@@ -287,6 +289,46 @@ def cmd_orquestar(args) -> int:
         print(f"ERROR: {exc}")
         return 2
     return _finish(run, args)
+
+
+def _integrate(root: Path, args) -> int:
+    from .integrate import integrate_run, pick_resolver
+
+    ui = TerminalUI()
+    project_cfg = load_config(root) or {}
+    cfg = acfg.effective_config(_load_user_cfg(), project_cfg)
+    providers = {pid: build_provider(pid, p) for pid, p in cfg["providers"].items()}
+    resolve = not args.no_resolve
+    try:
+        resolver = pick_resolver(providers, args.resolver, cfg.get("base")) if resolve else None
+    except OrchestratorError as exc:
+        print(f"ERROR: {exc}")
+        return 2
+    if resolver and acfg.is_dangerous(cfg["providers"][resolver]):
+        if args.yes or not ui.interactive or not ui.confirm(f"{resolver} corre SIN sandbox y resolvería conflictos. ¿Continuar?", default=False):
+            print(f"ERROR: {resolver} corre sin sandbox; usa --resolver con otro agente o --sin-resolver.")
+            return 2
+    stellar = None
+    if (args.stellar or (project_cfg.get("stellarcode") or {}).get("enabled")) and not args.offline:
+        stellar = StellarLink(root)
+        try:
+            stellar.check()
+        except StellarError as exc:
+            print(f"StellarCode no disponible (la integración queda solo local): {exc}", file=sys.stderr)
+            stellar = None
+    try:
+        run = integrate_run(root, args.integrate, providers, base=cfg.get("base"), resolver=resolver, resolve=resolve,
+                            onto=args.onto, verify=args.verify, ui=ui, stellar=stellar)
+    except (OrchestratorError, WorkspaceError) as exc:
+        print(f"ERROR: {exc}")
+        return 2
+    integ = run["integration"]
+    if args.json:
+        print(json.dumps(integ, ensure_ascii=False, indent=2, default=str))
+    else:
+        from .integrate import integration_markdown
+        print(integration_markdown(integ))
+    return 0 if integ["status"] == "integrated" else 1
 
 
 def _resync(root: Path, run_id: str) -> int:
@@ -346,6 +388,10 @@ def register(sub) -> None:
     oq.add_argument("--parallel", type=int, default=1, help="Tareas independientes en paralelo")
     oq.add_argument("--dry-run", action="store_true", help="Solo planificar; no ejecutar")
     oq.add_argument("--list", action="store_true"); oq.add_argument("--show", metavar="RUN"); oq.add_argument("--cleanup", metavar="RUN"); oq.add_argument("--sync", metavar="RUN", help="Reenvía un run a StellarCode")
+    oq.add_argument("--integrar", dest="integrate", metavar="RUN", help="Integra las ramas con éxito del run en devflow/<run>/integracion (no toca tu rama)")
+    oq.add_argument("--resolver", help="--integrar: agente que resuelve conflictos (por defecto el base si edita archivos)")
+    oq.add_argument("--sin-resolver", dest="no_resolve", action="store_true", help="--integrar: no resolver conflictos con agentes (la rama en conflicto queda fuera)")
+    oq.add_argument("--sobre", dest="onto", metavar="REF", help="--integrar: integrar sobre esta ref (por defecto la base del run)")
     common(oq)
     oq.set_defaults(func=cmd_orquestar)
 

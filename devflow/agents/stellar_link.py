@@ -139,6 +139,21 @@ class StellarLink:
             "note": f"Objetivo: {run['goal'][:1500]}\nBase: {run.get('base')}\nTareas: {summary['by_status']}\nRamas: {', '.join(b for b in summary['branches'] if b) or '-'}",
         })
 
+    def record_integration(self, run: dict[str, Any], integ: dict[str, Any]) -> None:
+        """Integration result as project evidence (the run tasks stay in `review`: merge != deploy != verified)."""
+        v = integ.get("verification")
+        lines = [f"run={run['run_id']} rama={integ['branch']} sobre={str(integ['onto'])[:12]} estado={integ['status']} commit={integ.get('commit') or '-'}",
+                 "integradas: " + (", ".join(m["task"] + (f" (conflicto resuelto por {m['resolver']})" if m.get("conflicts") else "") for m in integ["merged"]) or "-")]
+        unresolved = [c for c in integ["conflicts"] if not c["resolved"]]
+        if unresolved:
+            lines.append("sin resolver: " + ", ".join(f"{c['task']} [{', '.join(c['files'])}]" for c in unresolved))
+        if v:
+            lines.append(f"verificación DevFlow: `{v['command']}` exit={v['exit_code']} → {'OK' if v['passed'] else 'FALLÓ'}")
+        self._safe("add_project_evidence", {
+            "project_id": self.project_id, "kind": "note",
+            "title": f"DevFlow integración {run['run_id']} · {integ['status']}"[:200], "note": "\n".join(lines),
+        })
+
 
 def task_evidence_note(run: dict[str, Any], rec: dict[str, Any]) -> str:
     result = rec.get("result") or {}

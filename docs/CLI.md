@@ -38,6 +38,7 @@ devflow agentes route review codex         # ruta por tipo de tarea
 devflow delegar "Agregar validación de email" --to codex --verify "pytest -q"
 devflow orquestar "Agregar exportación CSV con tests" --verify "pytest -q" [--ask] [--parallel 2] [--dry-run]
 devflow orquestar --list | --show <run> | --cleanup <run> | --sync <run>
+devflow orquestar --integrar <run> [--resolver <id> | --sin-resolver] [--sobre main] [--verify "pytest -q"]
 
 devflow skills instalar [--scope user]    # skills DevFlow visibles para Claude Code
 claude mcp add devflow -- devflow mcp-server   # Claude Code delega vía tools devflow_*

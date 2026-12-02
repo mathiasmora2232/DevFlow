@@ -44,6 +44,15 @@ def test_orchestrate_with_reviewed_tasks(configured):
     assert out["status"] == "completed" and [t["id"] for t in out["tasks"]] == ["a"]
 
 
+def test_integrate_tool(configured):
+    out = ms.delegate("Crear hola", "crea hola.txt", target=str(configured))
+    integ = ms.integrate(out["run_id"], str(configured), verify="test -f hola.txt")
+    assert integ["status"] == "integrated" and integ["branch"] == f"devflow/{out['run_id']}/integracion"
+    assert not (configured / "hola.txt").exists()
+    with pytest.raises(ms.ToolError, match="run_id inválido"):
+        ms.integrate("../x", str(configured))
+
+
 def test_dangerous_agents_are_refused(configured, fake_cfg):  # noqa: F811
     fake_cfg["providers"]["fake"] = {"type": "claude_code", "permission_mode": "bypassPermissions"}
     acfg.save_agents_config(fake_cfg)
@@ -73,4 +82,4 @@ def test_guard_keeps_stdout_clean(capsys):
 
 def test_server_exposes_tools():
     tools = {t.name for t in asyncio.run(ms.build_server().list_tools())}
-    assert tools == {"devflow_agents", "devflow_plan", "devflow_delegate", "devflow_orchestrate", "devflow_runs", "devflow_run"}
+    assert tools == {"devflow_agents", "devflow_plan", "devflow_delegate", "devflow_orchestrate", "devflow_runs", "devflow_run", "devflow_integrate"}
