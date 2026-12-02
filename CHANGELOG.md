@@ -11,6 +11,7 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 - `devflow orquestar --integrar <run>` (and MCP `devflow_integrate`): merges a run's successful branches into a new `devflow/<run>/integracion` branch in its own worktree; conflicts can be resolved by a code-editing agent and are accepted only when no markers remain; then runs verification. The user's branch is never touched (DEVFLOW-ORQ-011).
 - Orchestrator cost budget (`--presupuesto`, `max_cost_usd`), live progress (`ops/agent-runs/<run>/events.jsonl`, `devflow orquestar --seguir <run>`, events in `devflow_run`) and opt-in re-planning after failures (`--replanificar N`, `replan`), where the base proposes replacement tasks in read-only mode (DEVFLOW-ORQ-012).
 - `devflow stellar-login --agente <nombre> --solo-proyecto <id>` requests a StellarCode service token whose agent label and project scope are enforced server-side (STU-005).
+- StellarCode linkage sends typed evidence when the server offers it (`record_test_evidence` with `devflow_verified`/`agent_claimed` origin, `record_commit_evidence`), including the integration verification (STU-006).
 
 ### Changed
 

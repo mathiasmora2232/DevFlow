@@ -276,10 +276,16 @@ Herramientas usadas (detectadas con `list_tools`; si faltan se degrada a `pendin
 | Resultado por subtarea | `record_agent_task` {run_ref, task_ref, provider, model, kind, status, task_id, branch, commit, diff_stat, duration_seconds, verification, report, evidence, error} | `add_project_evidence` (nota) |
 | Cierre | `complete_agent_run` {run_ref, status, summary} | `add_project_evidence` (nota) |
 | Consulta | `list_agent_runs` (lectura) | — |
+| Evidencia tipada (si existe) | `record_test_evidence` (verificación DevFlow → `devflow_verified`; tests declarados → `agent_claimed`), `record_commit_evidence` por subtarea; verificación de la integración | — (se omite) |
+| Integración | `add_project_evidence` (nota con ramas integradas, conflictos y verificación) | igual |
 
 Permisos en StellarCode: `list_agent_runs` → `task.read`; escrituras → `task.update`. Todas las escrituras existen solo con escrituras MCP habilitadas, pasan por `sanitizar()`/`controlarTamano()` y quedan en el registro de auditoría. Upserts idempotentes por `(project_id, run_ref)` y `(run, task_ref)`: `devflow orquestar --sync <run>` puede reenviar un run sin duplicar (salvo en el fallback de evidencia, que crea notas nuevas).
 
 Tiempo: la duración de cada agente se guarda en `record_agent_task.duration_seconds`; **no** se crea `time_entry` automáticamente, porque el tiempo de máquina no es tiempo humano facturable. El tiempo humano del run se registra con `devflow time start/stop` como siempre.
+
+Si las ramas `devflow/<run>/*` se suben a GitHub, el webhook de StellarCode vincula sus commits con la tarea Kanban de cada subtarea (y la rama de integración, por «integra <tarea>»), y la pestaña Agentes las marca como publicadas.
+
+Tokens de servicio: `devflow stellar-login --agente devflow:<agente> --solo-proyecto <id>` pide un token cuyo agente y alcance fija el servidor (auditoría `agente:<nombre>@<cliente>`; no actúa fuera del proyecto).
 
 El orquestador **nunca** mueve una tarea a `completed`: eso requiere merge + verificación (ver `docs/FINDING_LIFECYCLE.md` y regla Merge ≠ deploy ≠ verified ≠ closed).
 
