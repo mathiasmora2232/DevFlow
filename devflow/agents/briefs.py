@@ -78,6 +78,55 @@ Responde SOLO con este bloque (JSON válido):
 ```"""
 
 
+def replan_prompt(run: dict[str, Any], agents: list[dict[str, Any]], *, base_id: str, round_: int) -> str:
+    """Second-chance plan after failures: the base sees results (not code) and proposes replacement tasks."""
+    agent_lines = "\n".join(f"- {a['id']} (tipo {a['type']}): capacidades {', '.join(sorted(a['capabilities']))}" for a in agents)
+    lines = []
+    for r in run["tasks"]:
+        if r.get("superseded_by"):
+            continue
+        res = r.get("result") or {}
+        rep = res.get("report") or {}
+        line = f"- {r['id']} [{r['kind']}] «{r['title']}» → {r['status']} (agente {r.get('provider')})"
+        if r["status"] == "succeeded":
+            line += f"; rama {r.get('branch')}" + (f"; resumen: {str(rep.get('summary'))[:300]}" if rep.get("summary") else "")
+        else:
+            err = res.get("error") or {}
+            if err:
+                line += f"; error {err.get('code')}: {str(err.get('message'))[:400]}"
+            v = r.get("verification")
+            if v and not v.get("passed"):
+                line += f"; verificación `{v['command']}` exit {v['exit_code']}: {str(v.get('output_tail'))[-600:]}"
+            if rep.get("summary"):
+                line += f"; el agente dijo: {str(rep['summary'])[:300]}"
+        lines.append(line)
+    return f"""Eres {base_id}, el modelo base de DevFlow. Re-planificación (ronda {round_}) de un run en curso.
+
+Objetivo del run:
+{run['goal']}
+
+Resultado hasta ahora:
+{chr(10).join(lines)}
+
+Agentes disponibles:
+{agent_lines}
+
+Instrucciones:
+- Propón SOLO las tareas nuevas necesarias para completar lo que falló o quedó omitido (máx. 4). No repitas lo que ya tuvo éxito.
+- Cambia el enfoque si el error lo sugiere (otro agente, instrucciones más precisas, dividir la tarea, corregir lo que rompió la verificación).
+- `depends_on` solo puede apuntar a tareas con éxito de arriba o a tareas nuevas tuyas; la tarea partirá del código de esa dependencia.
+- `replaces`: ids de las tareas fallidas u omitidas que esta tarea sustituye.
+- Si no tiene arreglo sin intervención humana, devuelve `tasks` vacío y explica por qué en `assumptions`.
+- No incluyas merge, push, PR, deploy ni migraciones.
+
+{RULES}
+
+Responde SOLO con este bloque (JSON válido):
+```DEVFLOW_PLAN
+{{"assumptions": [], "tasks": [{{"id": "t1", "title": "...", "kind": "code", "provider": "{base_id}", "instructions": "...", "acceptance": ["..."], "depends_on": [], "replaces": ["id-fallida"]}}]}}
+```"""
+
+
 def _context_files_block(workdir: Path, files: list[str]) -> str:
     chunks, total = [], 0
     for rel in files:

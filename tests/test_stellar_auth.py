@@ -103,6 +103,14 @@ def test_device_flow_stores_token_after_approval():
     assert load_pending() is None
 
 
+def test_device_flow_requests_agent_service_token():
+    http = FakeHttp([])
+    pending = start_login(api_url="https://api.example", web_url="https://app.example", client_name="x", http=http,
+                          agent="DevFlow:Codex", project_scope=6)
+    assert http.calls[0][1] == {"nombre": "x", "horas": 24, "agente": "devflow:codex", "project_id": 6}
+    assert pending["agent"] == "devflow:codex" and pending["project_scope"] == 6
+
+
 def test_device_flow_timeout_keeps_pending_and_denial_raises():
     http = FakeHttp([(202, {"estado": "pendiente"})])
     pending = start_login(api_url="https://api.example", web_url="https://app.example", client_name="x", http=http)

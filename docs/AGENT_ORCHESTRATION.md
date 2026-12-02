@@ -97,6 +97,8 @@ providers:
     model: qwen2.5-coder:14b
     api_key_env: null              # nombre de variable, nunca el valor
     timeout_s: 600
+max_cost_usd: 5                    # tope de costo reportado por run (opcional)
+replan: 1                          # rondas de re-planificación tras fallos (0-3; por defecto 0)
 routing:
   ask_per_task: false              # true = preguntar agente por cada tarea
   by_kind:                         # sugerencias por tipo de tarea
@@ -121,6 +123,8 @@ agents:
   allowed: [claude, codex]         # proveedores permitidos en este repo (omitir = todos)
   base: codex                      # override del base para este repo (opcional)
   verify: "python -m pytest -q"    # verificación por defecto tras cada tarea
+  max_cost_usd: 2                  # solo puede bajar el tope del usuario
+  replan: 1                        # solo puede bajar las rondas del usuario
   routing:
     by_kind: {review: codex}
 ```
@@ -141,6 +145,9 @@ Precedencia: flags CLI > `.devflow.yml: agents` > `~/.devflow/agents.yml`.
 | `devflow delegar "<tarea>" [--to <id>] [--verify CMD] [--stellar]` | Primitiva: una tarea a un agente, en worktree aislado. |
 | `devflow orquestar "<objetivo>" [--yes] [--ask] [--parallel N] [--verify CMD] [--stellar]` | El base planifica, pregunta, reparte y consolida. |
 | `devflow orquestar --list` / `--show <run>` / `--cleanup <run>` / `--sync <run>` | Historial, detalle, limpieza de worktrees y reenvío a StellarCode. |
+| `devflow orquestar "<objetivo>" --presupuesto USD --replanificar N` | Tope de costo y rondas de re-planificación (ver 5.8). |
+| `devflow orquestar --seguir <run>` | Progreso en vivo de un run (también uno lanzado por MCP). |
+| `devflow orquestar --integrar <run> [--resolver id] [--sin-resolver] [--sobre REF] [--verify CMD]` | Integra las ramas con éxito en `devflow/<run>/integracion` (ver 5.7). |
 | `devflow agentes route <kind> <id>` | Ruta por defecto por tipo de tarea (p. ej. `review → codex`). |
 | `devflow mcp-server` | Servidor MCP stdio para delegar por tool-call (ver 5.6). |
 | `devflow skills instalar [--scope user]` | Publica las skills en `.claude/skills/devflow-*` para que Claude Code las descubra. |
@@ -175,7 +182,8 @@ Vinculación con StellarCode: automática si `.devflow.yml` tiene `stellarcode.e
      g. StellarCode: estado → review (ok) o blocked (fallo); evidencia; tiempo
 8. Consolidación: ops/agent-runs/<run>/run.json + summary.md, y una evidencia
    resumen del run en StellarCode.
-9. Integración: queda en manos del usuario (merge/PR). DevFlow muestra los comandos.
+9. Integración: `devflow orquestar --integrar <run>` arma una rama de integración
+   (ver 5.7); fusionar en la rama del usuario o abrir el PR queda en sus manos.
 ```
 
 ### 5.3 Brief y reporte
@@ -222,10 +230,38 @@ claude mcp add devflow -- devflow mcp-server
 | `devflow_agents(target, check)` | Agentes, base, capacidades; `check` añade disponibilidad. |
 | `devflow_plan(goal, target, base)` | El base propone tareas; no ejecuta nada. |
 | `devflow_delegate(task, instructions, kind, to, acceptance, files, verify, target, stellar, stellar_task_id)` | Una tarea en su worktree/rama. |
-| `devflow_orchestrate(goal, target, base, parallel, verify, tasks, stellar)` | Planifica (o usa `tasks` ya revisadas) y ejecuta; `parallel` ≤ 4. |
-| `devflow_runs(target, limit)` / `devflow_run(run_id, target)` | Historial y detalle (ramas, commits, verificación, evidencia, resumen). |
+| `devflow_orchestrate(goal, target, base, parallel, verify, tasks, stellar, max_cost_usd, replan)` | Planifica (o usa `tasks` ya revisadas) y ejecuta; `parallel` ≤ 4. |
+| `devflow_integrate(run_id, target, resolve, resolver, onto, verify, stellar)` | Integración asistida (5.7); rechaza resolvedores sin sandbox. |
+| `devflow_runs(target, limit)` / `devflow_run(run_id, target, events_limit)` | Historial y detalle (ramas, commits, verificación, evidencia, costo, re-planificaciones, últimos eventos). |
 
 Mismo flujo y registros que la CLI, en modo no interactivo (las preguntas del base pasan a supuestos). Se rechazan agentes sin sandbox (`bypassPermissions`, `danger-full-access`) porque requieren confirmación humana. El stdout del transporte se protege (la salida de los flujos va a un buffer). Nada se fusiona ni despliega: el resultado son ramas `devflow/<run>/<tarea>`.
+
+### 5.7 Integración asistida (`--integrar`)
+
+```text
+1. Toma las tareas `succeeded` con commit, en orden de dependencias.
+2. Crea `devflow/<run>/integracion` (o `-2`, `-3`… si ya existe) en su propio worktree,
+   sobre la base del run o sobre `--sobre REF` (p. ej. `main` actualizado).
+3. Por rama: `git merge --no-ff`. Si la rama ya está contenida (dependiente que parte de
+   otra), se omite.
+4. Conflicto → un agente con code.edit (por defecto el base; `--resolver id`) recibe el
+   merge en curso y la lista de archivos. DevFlow acepta la resolución solo si el agente
+   terminó bien y no quedan marcadores <<<<<<< ======= >>>>>>>; entonces cierra el merge
+   con un commit que nombra al resolvedor. Si no, `git merge --abort` y la rama queda fuera
+   (estado `partial`). `--sin-resolver` no llama a ningún agente.
+5. `--verify` (o el verify del run) sobre el árbol integrado.
+6. Estado: integrated | partial | verify_failed | failed. Se guarda en run.json
+   (`integration`, historial en `integrations`) y summary.md; con StellarCode, evidencia
+   de proyecto. Las tareas del Kanban siguen en review.
+```
+
+Nunca toca la rama del usuario ni hace push. `--cleanup <run>` también borra los worktrees de integración (las ramas se conservan). Un resolvedor sin sandbox pide confirmación interactiva y está prohibido con `--yes` y por MCP.
+
+### 5.8 Presupuesto, progreso y re-planificación
+
+- **Presupuesto** (`--presupuesto USD`, `max_cost_usd`): DevFlow suma el costo que reporta cada agente (plan, tareas, re-planificación). Al alcanzar el tope, las tareas que aún no empezaron quedan `skipped` con `BUDGET_EXCEEDED`; las que ya corren terminan. Solo cuenta lo que el CLI reporta (Claude Code informa `total_cost_usd`; Codex y los `command` no), y las llamadas sin costo se cuentan aparte (`cost_unknown`). No es un límite de facturación.
+- **Progreso**: cada run escribe `events.jsonl` (planning, run_started, task_started, task_finished, task_skipped, replan_started/finished, run_finished, con costo acumulado). `devflow orquestar --seguir <run>` los muestra en vivo desde otra terminal; `devflow_run` devuelve los últimos.
+- **Re-planificación** (`--replanificar N`, `replan`; 0 por defecto, máx. 3): si al terminar las olas hay tareas fallidas u omitidas, el base (en solo lectura) recibe lo que tuvo éxito y los errores/verificaciones fallidas, y propone hasta 4 tareas nuevas `r<ronda>-<id>` con `replaces`. Solo pueden depender de tareas con éxito o nuevas; los agentes sin sandbox que no estaban en el run confirmado se rechazan. Las tareas reemplazadas quedan `failed → r1-…` y el estado del run se calcula sobre las vigentes. No corre si se agotó el presupuesto. `delegar` no re-planifica.
 
 ## 6. StellarCode
 
@@ -240,10 +276,16 @@ Herramientas usadas (detectadas con `list_tools`; si faltan se degrada a `pendin
 | Resultado por subtarea | `record_agent_task` {run_ref, task_ref, provider, model, kind, status, task_id, branch, commit, diff_stat, duration_seconds, verification, report, evidence, error} | `add_project_evidence` (nota) |
 | Cierre | `complete_agent_run` {run_ref, status, summary} | `add_project_evidence` (nota) |
 | Consulta | `list_agent_runs` (lectura) | — |
+| Evidencia tipada (si existe) | `record_test_evidence` (verificación DevFlow → `devflow_verified`; tests declarados → `agent_claimed`), `record_commit_evidence` por subtarea; verificación de la integración | — (se omite) |
+| Integración | `add_project_evidence` (nota con ramas integradas, conflictos y verificación) | igual |
 
 Permisos en StellarCode: `list_agent_runs` → `task.read`; escrituras → `task.update`. Todas las escrituras existen solo con escrituras MCP habilitadas, pasan por `sanitizar()`/`controlarTamano()` y quedan en el registro de auditoría. Upserts idempotentes por `(project_id, run_ref)` y `(run, task_ref)`: `devflow orquestar --sync <run>` puede reenviar un run sin duplicar (salvo en el fallback de evidencia, que crea notas nuevas).
 
 Tiempo: la duración de cada agente se guarda en `record_agent_task.duration_seconds`; **no** se crea `time_entry` automáticamente, porque el tiempo de máquina no es tiempo humano facturable. El tiempo humano del run se registra con `devflow time start/stop` como siempre.
+
+Si las ramas `devflow/<run>/*` se suben a GitHub, el webhook de StellarCode vincula sus commits con la tarea Kanban de cada subtarea (y la rama de integración, por «integra <tarea>»), y la pestaña Agentes las marca como publicadas.
+
+Tokens de servicio: `devflow stellar-login --agente devflow:<agente> --solo-proyecto <id>` pide un token cuyo agente y alcance fija el servidor (auditoría `agente:<nombre>@<cliente>`; no actúa fuera del proyecto).
 
 El orquestador **nunca** mueve una tarea a `completed`: eso requiere merge + verificación (ver `docs/FINDING_LIFECYCLE.md` y regla Merge ≠ deploy ≠ verified ≠ closed).
 
@@ -255,6 +297,7 @@ ops/agent-runs/<run_id>/
                 # tareas con provider, rama, worktree, commit, diff_stat, duración,
                 # resultado, reporte, evidencia, estado de sync
   summary.md    # resumen legible + comandos de integración
+  events.jsonl  # progreso en vivo (ver 5.8)
 ```
 
 `run_id` = `YYYYMMDD-HHMMSS-<slug>`. La carpeta lleva su propio `.gitignore` (`*`): los registros locales no se versionan; lo compartido va a StellarCode y el código a las ramas del run. Nunca se guardan tokens ni salidas crudas sin sanear (se recorta y se pasa por la redacción de `secrets_scan`).
@@ -269,7 +312,4 @@ ops/agent-runs/<run_id>/
 
 ## 9. Fuera del MVP (diseñado, no implementado)
 
-- Re-planificación dinámica a mitad del run según resultados.
-- Merge asistido de ramas del run con resolución de conflictos por un agente.
-- Presupuestos de costo/tokens por run.
-- Streaming de progreso de agentes (`stream-json`).
+- Streaming token a token de la salida de cada agente (`stream-json`): hoy el progreso es por evento de tarea.

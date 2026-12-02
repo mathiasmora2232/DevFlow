@@ -24,7 +24,7 @@ Contrato completo: `docs/AGENT_ORCHESTRATION.md`.
 | Desde un agente sin TTY | añade `--yes --json`; las preguntas del base quedan como supuestos en el run |
 | Persona en su terminal, sin objetivo claro aún | `devflow` (chat con el base: conversa en solo lectura y propone `orquestar`/`delegar`, que solo corren tras confirmar) |
 
-Si tienes las tools `devflow_*` (servidor `devflow mcp-server`), úsalas en lugar de la CLI: `devflow_agents` → `devflow_plan` → `devflow_orchestrate(tasks=…)` o `devflow_delegate`; devuelven JSON con ramas, commits, verificación y evidencia.
+Si tienes las tools `devflow_*` (servidor `devflow mcp-server`), úsalas en lugar de la CLI: `devflow_agents` → `devflow_plan` → `devflow_orchestrate(tasks=…)` o `devflow_delegate` → `devflow_integrate(run_id)` para juntar las ramas en una sola de integración; devuelven JSON con ramas, commits, verificación y evidencia.
 
 No lances `devflow` sin argumentos ni `devflow chat` desde un agente: es interactivo. Usa `delegar`/`orquestar` con `--yes --json`.
 

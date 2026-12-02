@@ -107,8 +107,36 @@ class StellarLink:
         if rec.get("stellar_task_id") and kanban:
             self._safe("update_task_status", {"task_id": rec["stellar_task_id"], "status": kanban})
 
+    def typed_evidence(self, run: dict[str, Any], rec: dict[str, Any]) -> None:
+        """Structured evidence (StellarCode STU-006) when the server offers it: the DevFlow-run verification as
+        `devflow_verified`, tests the agent only claims as `agent_claimed`, and the task commit. Idempotent keys."""
+        base = {"project_id": self.project_id, "task_id": rec.get("stellar_task_id"), "branch": rec.get("branch"), "commit_sha": rec.get("commit")}
+        v = rec.get("verification")
+        if v:
+            self._safe("record_test_evidence", {
+                **base, "command": v["command"][:2000], "passed": bool(v["passed"]),
+                "exit_code": v["exit_code"] if isinstance(v["exit_code"], int) else None,
+                "output_tail": (v.get("output_tail") or "")[-4000:] or None, "origin": "devflow_verified", "run_ref": run["run_id"][:80],
+                "idempotency_key": f"devflow:{run['run_id']}:{rec['id']}:verify"[:200],
+            })
+        report = (rec.get("result") or {}).get("report") or {}
+        for i, t in enumerate(report.get("tests_run") or []):
+            if isinstance(t, dict) and t.get("command") and t.get("result") in {"passed", "failed"}:
+                self._safe("record_test_evidence", {
+                    **base, "command": str(t["command"])[:2000], "passed": t["result"] == "passed", "origin": "agent_claimed",
+                    "run_ref": run["run_id"][:80], "idempotency_key": f"devflow:{run['run_id']}:{rec['id']}:claimed:{i}"[:200],
+                })
+        if rec.get("commit"):
+            ds = rec.get("diff_stat") or {}
+            self._safe("record_commit_evidence", {
+                **base, "message": f"devflow({run['run_id']}): {rec['title']}"[:2000], "author": f"DevFlow · {rec.get('provider')}"[:160],
+                "files_changed": ds.get("files_changed"), "insertions": ds.get("insertions"), "deletions": ds.get("deletions"),
+                "files": (ds.get("files") or [])[:200] or None, "origin": "devflow_verified",
+            })
+
     def record_task(self, run: dict[str, Any], rec: dict[str, Any]) -> None:
         self.task_status(rec, rec["status"])
+        self.typed_evidence(run, rec)
         result = rec.get("result") or {}
         if self.native:
             self._safe("record_agent_task", {
@@ -137,6 +165,27 @@ class StellarLink:
         self._safe("add_project_evidence", {
             "project_id": self.project_id, "kind": "note", "title": f"DevFlow run {run['run_id']} · {run['status']}"[:200],
             "note": f"Objetivo: {run['goal'][:1500]}\nBase: {run.get('base')}\nTareas: {summary['by_status']}\nRamas: {', '.join(b for b in summary['branches'] if b) or '-'}",
+        })
+
+    def record_integration(self, run: dict[str, Any], integ: dict[str, Any]) -> None:
+        """Integration result as project evidence (the run tasks stay in `review`: merge != deploy != verified)."""
+        v = integ.get("verification")
+        lines = [f"run={run['run_id']} rama={integ['branch']} sobre={str(integ['onto'])[:12]} estado={integ['status']} commit={integ.get('commit') or '-'}",
+                 "integradas: " + (", ".join(m["task"] + (f" (conflicto resuelto por {m['resolver']})" if m.get("conflicts") else "") for m in integ["merged"]) or "-")]
+        unresolved = [c for c in integ["conflicts"] if not c["resolved"]]
+        if unresolved:
+            lines.append("sin resolver: " + ", ".join(f"{c['task']} [{', '.join(c['files'])}]" for c in unresolved))
+        if v:
+            lines.append(f"verificación DevFlow: `{v['command']}` exit={v['exit_code']} → {'OK' if v['passed'] else 'FALLÓ'}")
+            self._safe("record_test_evidence", {
+                "project_id": self.project_id, "branch": integ["branch"], "commit_sha": integ.get("commit"), "command": v["command"][:2000],
+                "passed": bool(v["passed"]), "exit_code": v["exit_code"] if isinstance(v["exit_code"], int) else None,
+                "output_tail": (v.get("output_tail") or "")[-4000:] or None, "origin": "devflow_verified", "run_ref": run["run_id"][:80],
+                "idempotency_key": f"devflow:{run['run_id']}:{integ['branch'].rsplit('/', 1)[-1]}:verify"[:200],
+            })
+        self._safe("add_project_evidence", {
+            "project_id": self.project_id, "kind": "note",
+            "title": f"DevFlow integración {run['run_id']} · {integ['status']}"[:200], "note": "\n".join(lines),
         })
 
 

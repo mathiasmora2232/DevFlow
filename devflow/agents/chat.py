@@ -238,9 +238,9 @@ class Repl:
 
 def action_namespace(action: ChatAction, *, target: str, base: str | None) -> argparse.Namespace:
     """Arguments for cmd_orquestar/cmd_delegar so the chat reuses exactly the same flow."""
-    common = dict(target=target, verify=None, stellar=False, offline=False, yes=False, json=False)
+    common = dict(target=target, verify=None, stellar=False, offline=False, yes=False, json=False, max_cost=None)
     if action.action == "orquestar":
         return argparse.Namespace(goal=action.goal, base=base, ask=False, parallel=action.parallel, dry_run=False,
-                                  list=False, show=None, cleanup=None, sync=None, **common)
+                                  list=False, show=None, cleanup=None, sync=None, integrate=None, follow=None, replan=None, **common)
     return argparse.Namespace(task=action.task, to=action.to, instructions=action.instructions or action.task, kind=action.kind,
                               acceptance=None, file=None, task_id=None, base=base, **common)

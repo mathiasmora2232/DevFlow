@@ -38,6 +38,9 @@ devflow agentes route review codex         # ruta por tipo de tarea
 devflow delegar "Agregar validación de email" --to codex --verify "pytest -q"
 devflow orquestar "Agregar exportación CSV con tests" --verify "pytest -q" [--ask] [--parallel 2] [--dry-run]
 devflow orquestar --list | --show <run> | --cleanup <run> | --sync <run>
+devflow orquestar "<objetivo>" --presupuesto 3 --replanificar 1
+devflow orquestar --seguir <run>          # progreso en vivo
+devflow orquestar --integrar <run> [--resolver <id> | --sin-resolver] [--sobre main] [--verify "pytest -q"]
 
 devflow skills instalar [--scope user]    # skills DevFlow visibles para Claude Code
 claude mcp add devflow -- devflow mcp-server   # Claude Code delega vía tools devflow_*
@@ -105,6 +108,7 @@ Vincula un repo local al proyecto operativo en StellarCode:
 devflow inicio                         # estado de config, vínculo y sesión al arrancar
 devflow stellar-login                  # enlace + código; abre el navegador; inicia sesión con Google y aprueba
 devflow stellar-login --project-id 10  # login + stellar-bind
+devflow stellar-login --agente devflow:codex --solo-proyecto 10   # token de servicio: agente fijo en la auditoría, solo ese proyecto
 devflow stellar-auth                   # sesión válida y vencimiento (exit 6 si no hay)
 devflow stellar-logout                 # borra la credencial local
 devflow inicio --install-hook          # SessionStart hook de Claude Code en .claude/settings.json

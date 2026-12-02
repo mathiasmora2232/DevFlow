@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import json
 import platform
 import shutil
@@ -813,7 +814,12 @@ def cmd_stellar_login(args) -> int:
 
         api, web = _login_endpoints(args, root)
         client = args.nombre or f"DevFlow en {platform.node() or 'este equipo'}"
-        pending = start_login(api_url=api, web_url=web, client_name=client, hours=args.horas, profile=profile)
+        agent = getattr(args, "agente", None)
+        if agent and not re.fullmatch(r"[a-z0-9][a-z0-9._:-]{0,59}", agent.strip().lower()):
+            print("ERROR: --agente: minúsculas, números y . _ : - (máx. 60), p. ej. devflow:codex")
+            return 2
+        pending = start_login(api_url=api, web_url=web, client_name=client, hours=args.horas, profile=profile,
+                              agent=agent, project_scope=getattr(args, "solo_proyecto", None))
         ticket = public_ticket(pending)
         if args.no_wait:
             if args.json:
@@ -1026,6 +1032,8 @@ def build_parser() -> argparse.ArgumentParser:
     lg.add_argument("--json", action="store_true", help="Salida JSON legible por agentes")
     lg.add_argument("--dev", action="store_true", help="Usa la API/web de desarrollo y el perfil de credenciales dev")
     lg.add_argument("--project-id", type=int, help="Ejecuta stellar-bind al terminar")
+    lg.add_argument("--agente", help="Token de servicio con etiqueta de agente fija en el servidor (p. ej. devflow:codex); la auditoría lo registra")
+    lg.add_argument("--solo-proyecto", dest="solo_proyecto", type=int, metavar="ID", help="El token solo podrá actuar sobre ese proyecto")
     lg.set_defaults(func=cmd_stellar_login)
     lo = sub.add_parser("stellar-logout", help="Borra la credencial local de StellarCode"); lo.add_argument("--dev", action="store_true"); lo.set_defaults(func=cmd_stellar_logout)
     au = sub.add_parser("stellar-auth", help="Muestra si hay sesión StellarCode válida y cuándo vence"); au.add_argument("--target", default="."); au.add_argument("--json", action="store_true"); au.add_argument("--dev", action="store_true"); au.set_defaults(func=cmd_stellar_auth)

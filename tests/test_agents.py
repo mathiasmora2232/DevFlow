@@ -373,3 +373,29 @@ def test_parallel_independent_tasks(repo, fake_cfg):
     orch.assign(tasks)
     run = orch.execute(orch.new_run("g", mode="orchestrate"), tasks, parallel=3)
     assert run["status"] == "completed" and len({t["branch"] for t in run["tasks"]}) == 3
+
+
+def test_stellar_typed_evidence_when_available(repo, fake_cfg):
+    tools = {"create_roadmap_task", "update_task_status", "start_agent_run", "record_agent_task", "complete_agent_run",
+             "record_test_evidence", "record_commit_evidence"}
+    mcp = FakeMcp(tools)
+    link = StellarLink(repo, call=mcp, tools=mcp.tools, project_id=7)
+    orch = Orchestrator(repo, fake_cfg, stellar=link)
+    tasks = [AgentTask(id="a", title="Crear hola", instructions="x")]
+    orch.assign(tasks)
+    run = orch.execute(orch.new_run("g", mode="delegate"), tasks, verify="test -f hola.txt")
+    tests_ev = [a for t, a in mcp.calls if t == "record_test_evidence"]
+    verified = next(a for a in tests_ev if a["origin"] == "devflow_verified")
+    assert verified["passed"] is True and verified["exit_code"] == 0 and verified["idempotency_key"].endswith(":a:verify")
+    assert verified["commit_sha"] == run["tasks"][0]["commit"] and verified["task_id"] == run["tasks"][0]["stellar_task_id"]
+    claimed = next(a for a in tests_ev if a["origin"] == "agent_claimed")
+    assert claimed["command"] == "pytest" and claimed["passed"] is True
+    commit = next(a for t, a in mcp.calls if t == "record_commit_evidence")
+    assert commit["commit_sha"] == run["tasks"][0]["commit"] and commit["files_changed"] == 1
+    # Without the typed tools nothing extra is sent (older StellarCode).
+    mcp2 = FakeMcp(tools - {"record_test_evidence", "record_commit_evidence"})
+    orch2 = Orchestrator(repo, fake_cfg, stellar=StellarLink(repo, call=mcp2, tools=mcp2.tools, project_id=7))
+    tasks = [AgentTask(id="b", title="Crear hola", instructions="x")]
+    orch2.assign(tasks)
+    orch2.execute(orch2.new_run("g2", mode="delegate"), tasks, verify="true")
+    assert not any(t.startswith("record_") and t != "record_agent_task" for t, _ in mcp2.calls)

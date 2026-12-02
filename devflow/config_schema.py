@@ -102,10 +102,16 @@ def validate_config(data: dict[str, Any]) -> list[dict[str, str]]:
         errors.append({"path": "agents", "message": "must be a mapping"})
     elif agents:
         for key in agents:
-            if key not in {"allowed", "base", "verify", "routing"}:
+            if key not in {"allowed", "base", "verify", "routing", "max_cost_usd", "replan"}:
                 errors.append({"path": f"agents.{key}", "message": "unknown key (providers and credentials live in ~/.devflow/agents.yml)"})
         if "allowed" in agents and not isinstance(agents["allowed"], list):
             errors.append({"path": "agents.allowed", "message": "must be a list of provider ids"})
+        cost = agents.get("max_cost_usd")
+        if cost is not None and (isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost <= 0):
+            errors.append({"path": "agents.max_cost_usd", "message": "must be a positive number (USD)"})
+        replan = agents.get("replan")
+        if replan is not None and (isinstance(replan, bool) or not isinstance(replan, int) or not 0 <= replan <= 3):
+            errors.append({"path": "agents.replan", "message": "must be an integer between 0 and 3"})
 
     gates = data.get("gates", {})
     if gates and not isinstance(gates, dict):
