@@ -41,7 +41,7 @@ def test_default_path(monkeypatch, tmp_path):
 def test_time_logs_even_if_stellarcode_fails(monkeypatch, tmp_path, task_log_file):
     def down(*a, **k):
         raise StellarError("token vencido")
-    monkeypatch.setattr(cli, "stellar_list_tools", down)
+    monkeypatch.setattr(cli, "stellar_tool_schemas", down)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s-env")
     (tmp_path / ".devflow.yml").write_text("stellarcode: {project_id: 6}\n")
     for action in ("start", "stop", "list"):

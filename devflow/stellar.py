@@ -194,7 +194,7 @@ def write_stellar_snapshot(root: Path, payload: dict[str, Any]) -> Path:
     return path
 
 
-async def _list_tools_async(url: str, token: str, client_name: str) -> list[str]:
+async def _tool_schemas_async(url: str, token: str, client_name: str) -> dict[str, dict[str, Any]]:
     try:
         from mcp import ClientSession
         from mcp.client.streamable_http import streamablehttp_client
@@ -214,7 +214,17 @@ async def _list_tools_async(url: str, token: str, client_name: str) -> list[str]
                 result = await session.list_tools()
     except Exception as exc:
         raise StellarError(f"StellarCode MCP list_tools failed: {exc}") from exc
-    return sorted(tool.name for tool in getattr(result, "tools", []) or [])
+    return {tool.name: getattr(tool, "inputSchema", None) or {} for tool in getattr(result, "tools", []) or []}
+
+
+async def _list_tools_async(url: str, token: str, client_name: str) -> list[str]:
+    return sorted(await _tool_schemas_async(url, token, client_name))
+
+
+def tool_schemas(root: Path, require_project: bool = False) -> dict[str, dict[str, Any]]:
+    """Tool name -> input schema, to send optional arguments only where the server accepts them."""
+    stellar = stellar_config(root, require_project=require_project)
+    return asyncio.run(_tool_schemas_async(stellar["mcp_url"], stellar_token(stellar), stellar.get("client_name") or "devflow-cli"))
 
 
 def list_tools(root: Path, require_project: bool = False, allow_disabled: bool = False) -> list[str]:

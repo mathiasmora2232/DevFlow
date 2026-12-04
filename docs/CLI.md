@@ -61,6 +61,17 @@ devflow trace
 devflow status
 ```
 
+## Cronómetros en paralelo
+
+`devflow time start|stop` envía a StellarCode una clave por sesión (`session_key`), igual al iniciar y al parar:
+
+- Dentro de Claude Code: el id de la sesión.
+- Con `--session-key CLAVE`: esa clave.
+- Sin ninguno de los dos: una clave fija por equipo, carpeta y tarea, con un aviso. Dos terminales en la misma tarea deben usar `--session-key` distintos.
+- `--session-key ""` no envía clave; sirve para parar un cronómetro iniciado con una versión anterior.
+
+Si el servidor no acepta `session_key`, no se envía. `delegar` y `orquestar` no inician cronómetros.
+
 ## Registro local de tareas
 
 `devflow time start|stop`, `delegar` y `orquestar` añaden una línea JSON por inicio y fin de tarea a `~/.local/state/devflow/tareas.jsonl` (permisos 600):
