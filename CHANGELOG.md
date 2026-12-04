@@ -4,6 +4,22 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Added
+
+- Local task log `~/.local/state/devflow/tareas.jsonl` (0600): `devflow time start/stop`, `delegar` and `orquestar` append one JSON line per task start/end to attribute spend per task. No prompts or secrets; works without StellarCode; a write failure never breaks the command.
+- Stack detection: Rust (`Cargo.toml`), Node servers without a framework, plain static frontends and `Containerfile`.
+
+### Changed
+
+- `devflow time start/stop` send `session_key` (the Claude session, or `--session-key`), so several sessions can run timers at once with one shared token. Without a session id a stable key per machine, folder and task is used, with a warning. Not sent if the server's tool does not accept it.
+- StellarCode defaults (MCP, API, web) use `stellarcodestudio.com`. Old-domain URLs in `.devflow.yml`, flags, environment or stored credentials are replaced before any request, so the token never reaches the old domain; `.devflow.yml` prints a warning.
+- `stellar-login --horas`: default and maximum are now 336 (two weeks). The lifetime granted by the server is the one stored and shown.
+
+### Fixed
+
+- Stack detection skips directories ignored by git, so other projects stored inside (e.g. `data/`) no longer define the stack.
+- A failed Claude Code task keeps its `session_id`.
+
 ## [0.5.2] - 2026-12-02
 
 ### Added

@@ -5,7 +5,7 @@ description: Inicia sesión de DevFlow en StellarCode MCP con aprobación en la 
 
 # stellar-login
 
-DevFlow nunca pide ni recibe contraseñas ni tokens en el chat. La persona inicia sesión en la web de StellarCode (botón **Continuar con Google**) y aprueba la conexión; el CLI recibe un token MCP de vida corta (≤ 24 h) y lo guarda fuera del repo en `~/.devflow/stellar.env` (permisos 600).
+DevFlow nunca pide ni recibe contraseñas ni tokens en el chat. La persona inicia sesión en la web de StellarCode (botón **Continuar con Google**) y aprueba la conexión; el CLI recibe un token MCP de hasta 336 h (el servidor puede dar menos) y lo guarda fuera del repo en `~/.devflow/stellar.env` (permisos 600).
 
 ## Al arrancar un proyecto
 

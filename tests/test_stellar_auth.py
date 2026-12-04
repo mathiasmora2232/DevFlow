@@ -92,8 +92,8 @@ class FakeHttp:
 
 def test_device_flow_stores_token_after_approval():
     http = FakeHttp([(202, {"estado": "pendiente"}), (200, {"estado": "aprobada", "token": "jwt.x.y", "mcp_url": "https://api.example/mcp", "expires_in_hours": 12, "writes_enabled": True})])
-    pending = start_login(api_url="https://api.example", web_url="https://app.example", client_name="DevFlow test", hours=99, http=http)
-    assert http.calls[0][1] == {"nombre": "DevFlow test", "horas": 24}
+    pending = start_login(api_url="https://api.example", web_url="https://app.example", client_name="DevFlow test", hours=9999, http=http)
+    assert http.calls[0][1] == {"nombre": "DevFlow test", "horas": 336}
     assert load_pending()["user_code"] == "ABCD-2345"
     sleeps = []
     result = wait_for_approval(pending, http=http, sleep=sleeps.append)
@@ -107,7 +107,7 @@ def test_device_flow_requests_agent_service_token():
     http = FakeHttp([])
     pending = start_login(api_url="https://api.example", web_url="https://app.example", client_name="x", http=http,
                           agent="DevFlow:Codex", project_scope=6)
-    assert http.calls[0][1] == {"nombre": "x", "horas": 24, "agente": "devflow:codex", "project_id": 6}
+    assert http.calls[0][1] == {"nombre": "x", "horas": 336, "agente": "devflow:codex", "project_id": 6}
     assert pending["agent"] == "devflow:codex" and pending["project_scope"] == 6
 
 
@@ -174,6 +174,7 @@ def test_cli_agent_two_step_login_and_bind(tmp_path, fake_stellar, capsys):
 
     assert main(["stellar-login", "--wait", "--target", str(project), "--project-id", "77"]) == 0
     out = capsys.readouterr().out
+    assert "válido 24 h" in out and "Pediste 336 h; el servidor dio 24 h" in out
     assert "Conectado a StellarCode" in out and "jwt.real" not in out
     cfg = yaml.safe_load((project / ".devflow.yml").read_text(encoding="utf-8"))
     assert cfg["stellarcode"]["project_id"] == 77

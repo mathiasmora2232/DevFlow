@@ -16,6 +16,7 @@
 - `devflow orquestar --integrar <run>` / `devflow_integrate`: assisted integration branch per run, agent conflict resolution accepted only without markers, verification on the integrated tree, evidence to StellarCode.
 - Distribution: release workflow on `v*` tags (GitHub Release with wheel+sdist, bundled skills, installers, SHA256SUMS, notes from CHANGELOG), `install.sh`/`install.ps1`, `devflow version --check`. See `docs/RELEASING.md`. First published release: v0.5.2. Licensed MIT.
 - Cost budget per run (reported cost only), progress events (`events.jsonl`, `--seguir`), opt-in re-planning after failures (read-only base, replacement tasks, unsandboxed agents refused).
+- Local task log (`~/.local/state/devflow/tareas.jsonl`) written by `time`, `delegar` and `orquestar`. Unreleased (after v0.5.2).
 - Not yet: token-level streaming of agent output. Codex adapter is covered by unit tests only (CLI not installed on the dev machine).
 
 ## v0.5 implemented

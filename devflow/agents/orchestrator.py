@@ -4,12 +4,14 @@ from __future__ import annotations
 import json
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
 from ..providers import ProviderErrorCode as E
+from .. import task_log
 from ..utils import now_iso, slugify
 from . import workspace as ws
 from .adapters import build_provider
@@ -377,6 +379,7 @@ class Orchestrator:
             return
         started = time.monotonic()
         rec["started_at"] = now_iso()
+        logged: dict[str, Any] | None = None
         self.event(run, "task_started", task=task.id, title=task.title, provider=task.provider, kind=task.kind)
         try:
             base_ref = run["base_ref"]
@@ -385,6 +388,13 @@ class Orchestrator:
             with _GIT_LOCK:
                 worktree, branch = ws.create_worktree(self.repo, run["run_id"], task.id, base_ref)
             rec.update(worktree=str(worktree), branch=branch, base_ref=base_ref, status="running")
+            # When the title is the prompt itself (delegar without --instrucciones) it is not logged.
+            logged = {"cwd": worktree, "project_id": task_log.local_project_id(self.root), "task_id": rec.get("stellar_task_id"),
+                      "titulo": task.title if task.title != task.instructions[:200] else None}
+            # Same session in start and end, so readers can pair them: the agent's own (chosen beforehand) or the one running DevFlow.
+            own_session = str(uuid.uuid4()) if getattr(provider, "accepts_new_session", False) else None
+            logged["session_id"] = own_session or task_log.env_session_id()
+            task_log.record("inicio", **logged)
             for extra in task.depends_on[1:]:
                 if recs[extra].get("branch") and recs[extra].get("commit"):
                     merge = ws._git([*ws.COMMIT_AUTHOR, "merge", "--no-edit", "-q", recs[extra]["branch"]], worktree, check=False)
@@ -395,7 +405,7 @@ class Orchestrator:
                 self.stellar.task_status(rec, "running")
             self.ui.info(f"[{task.provider}] {task.id}: {task.title}")
             prompt = task_brief(task, goal=run["goal"], run_id=run["run_id"], provider_caps=provider.capabilities(), workdir=worktree)
-            result: AgentResult = provider.run(prompt, worktree)
+            result: AgentResult = provider.run(prompt, worktree, **({"new_session_id": own_session} if own_session else {}))
             self._add_cost(run, result.cost_usd)
             if result.ok and task.edits and CAP_CODE_EDIT not in provider.capabilities() and CAP_CODE_PATCH in provider.capabilities():
                 diff = extract_diff(result.output)
@@ -428,6 +438,9 @@ class Orchestrator:
         except (ws.WorkspaceError, OrchestratorError, OSError) as exc:
             rec["status"] = "failed"
             rec["result"] = {"ok": False, "error": {"code": "WORKSPACE_ERROR", "message": str(exc)[:1500]}}
+        finally:
+            if logged:
+                task_log.record("fin", **logged)
         rec["duration_s"] = round(time.monotonic() - started, 1)
         rec["finished_at"] = now_iso()
         self.ui.info(f"[{task.provider}] {task.id} → {rec['status']} ({rec['duration_s']}s)")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import json
 import platform
@@ -12,6 +13,7 @@ from pathlib import Path
 import yaml
 
 from . import __version__
+from . import task_log
 from .audit import audit_project
 from .config import build_config, load_config, save_config
 from .config_schema import CURRENT_SCHEMA_VERSION, config_summary, migrate_config_file, validate_config
@@ -26,8 +28,9 @@ from .report import audit_markdown, stack_review_markdown
 from .scoring import weighted_score, evidence_confidence
 from .stackfit import evaluate_stack_fit
 from .trace import ensure_ops, sync_trace, next_work_id, add_work
-from .stellar import (StellarError, adopt_project, bind_project, call_tool as stellar_call_tool, capability_matrix, choose_next_task, discovery_sync_plan, list_tools as stellar_list_tools, stellar_config, sync_discovery, write_stellar_snapshot)
-from .stellar_auth import (StellarAuthError, api_base_from_mcp_url, auth_status, clear_credentials, default_urls, load_pending, public_ticket, start_login, wait_for_approval)
+from .stellar import (StellarError, adopt_project, bind_project, call_tool as stellar_call_tool, capability_matrix, choose_next_task, discovery_sync_plan, list_tools as stellar_list_tools, stellar_config, sync_discovery, write_stellar_snapshot, tool_schemas as stellar_tool_schemas)
+from .domains import DEFAULT_MCP_URL, modern_url
+from .stellar_auth import (DEFAULT_WEB_URL, MAX_HOURS, StellarAuthError, api_base_from_mcp_url, auth_status, clear_credentials, default_urls, load_pending, public_ticket, start_login, wait_for_approval)
 from .utils import slugify
 from .agents.cli import register as register_agent_commands, register_chat
 from .agents.mcp_server import register_mcp_server
@@ -111,7 +114,7 @@ def cmd_init(args) -> int:
             "budget": _ask("Perfil de presupuesto", "lean", ["lean","balanced","flexible"]),
             "ownership": _ask("Propiedad", "internal", ["internal","external_client"]),
             "engagement": _ask("Tipo de trabajo", infer_engagement(root, detected), ["greenfield","migration","refactor","modernization","maintenance","audit_only"]),
-            "backend": _ask("Backend", detected.get("backend", "none"), ["fastapi","go","nodejs","quarkus","php","none","other"]),
+            "backend": _ask("Backend", detected.get("backend", "none"), ["fastapi","go","nodejs","quarkus","php","rust","none","other"]),
             "frontend": _ask("Frontend", detected.get("frontend", "none"), ["angular","nextjs","react","javascript","none","other"]),
             "database": _ask("Base de datos", detected.get("database", "none"), ["postgresql","mariadb","sqlite","none","other"]),
             "edge": _ask("Edge", "cloudflare" if "cloudflare" in detected.get("infra",[]) else "none", ["cloudflare","none","other"]),
@@ -397,12 +400,35 @@ def cmd_stellar_sync(args) -> int:
     return 0
 
 
+SESSION_KEY_RE = re.compile(r"[A-Za-z0-9_.:@/-]{1,100}")  # what StellarCode keeps unchanged
+
+
+def _time_session_key(root: Path, explicit: str | None, session: str | None, task: int | None) -> tuple[str, bool]:
+    """(key, generated). The same key must come out for start and stop of one timer; it never falls back to the shared token."""
+    if explicit:
+        return explicit, False
+    if session:
+        return (session if SESSION_KEY_RE.fullmatch(session) else hashlib.sha256(session.encode()).hexdigest()), False
+    raw = f"{platform.node()}|{root.resolve()}|{task}"
+    return "devflow-" + hashlib.sha256(raw.encode()).hexdigest()[:20], True
+
+
 def cmd_time(args) -> int:
     root = _target(args.target)
+    explicit, task, session = getattr(args, "session_key", None), args.task_id, task_log.env_session_id()
+    if explicit and not SESSION_KEY_RE.fullmatch(explicit):
+        print("ERROR: --session-key admite letras sin tilde, números y _ . : @ / - (máx. 100)")
+        return 2
+    if args.action in {"start", "stop"}:
+        # Before talking to StellarCode: the local record must exist even if the server or token fails.
+        project = task_log.local_project_id(root)
+        if args.action == "stop" and task is None:
+            task = task_log.open_task(cwd=root, project_id=project, session_id=session)
+        task_log.record("inicio" if args.action == "start" else "fin", cwd=root, project_id=project, task_id=task, titulo=args.description, session_id=session)
     try:
         stellar = stellar_config(root)
         project_id = int(stellar["project_id"])
-        tools = set(stellar_list_tools(root, require_project=True))
+        tools = stellar_tool_schemas(root, require_project=True)
     except StellarError as exc:
         print(f"ERROR: {exc}")
         return 5
@@ -436,10 +462,22 @@ def cmd_time(args) -> int:
     if args.billable is not None:
         payload["billable"] = bool(args.billable)
 
+    generated = False
+    if args.action in {"start", "stop"} and explicit != "":
+        if "session_key" in (tools[tool].get("properties") or {}):
+            payload["session_key"], generated = _time_session_key(root, explicit, session, task)
+            if generated:
+                print(f"AVISO: sin id de sesión de Claude; uso la clave {payload['session_key']} (esta carpeta y tarea). "
+                      "Si abres dos a la vez en la misma tarea, dale a cada una su --session-key.", file=sys.stderr)
+        elif explicit:
+            print(f"AVISO: {tool} no acepta session_key en este servidor; no lo envío.", file=sys.stderr)
+
     try:
         result = stellar_call_tool(root, tool, payload)
     except StellarError as exc:
         print(f"ERROR: {exc}")
+        if generated and args.action == "stop":
+            print("Para detenerlo usa el mismo --task-id o --session-key del inicio.")
         return 5
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
@@ -764,7 +802,7 @@ def _login_endpoints(args, root: Path) -> tuple[str, str]:
     stellar = cfg.get("stellarcode") or {}
     api = args.api or api_base_from_mcp_url(stellar.get("mcp_url")) or api_default
     web = args.web or stellar.get("web_url") or web_default
-    return api.rstrip("/"), web.rstrip("/")
+    return modern_url(api).rstrip("/"), modern_url(web).rstrip("/")
 
 
 def _print_login_ticket(ticket: dict, *, waiting: bool) -> None:
@@ -789,6 +827,8 @@ def _finish_login(args, root: Path, result: dict) -> int:
         return 7
     if not args.json:
         print(f"Conectado a StellarCode. Token MCP válido {result['expires_in_hours']:g} h (vence {result['expires_at']}).")
+        if result.get("requested_hours") and result["expires_in_hours"] < result["requested_hours"]:
+            print(f"Pediste {result['requested_hours']} h; el servidor dio {result['expires_in_hours']:g} h.")
         print(f"Escrituras: {'habilitadas' if result.get('writes_enabled') else 'solo lectura'}")
         print(f"Credencial local: {result['credentials_path']} (fuera del repo, permisos 600)")
     if args.project_id:
@@ -940,7 +980,7 @@ def cmd_inicio(args) -> int:
 
     print("\n".join(lines))
     if args.login and not status["authenticated"] and not args.hook:
-        login_args = argparse.Namespace(target=str(root), api=None, web=None, horas=24, nombre=None, no_open=False,
+        login_args = argparse.Namespace(target=str(root), api=None, web=None, horas=MAX_HOURS, nombre=None, no_open=False,
                                         no_wait=False, wait=False, json=False, dev=False, project_id=None, timeout=None)
         return cmd_stellar_login(login_args)
     return 0
@@ -1006,8 +1046,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc = sub.add_parser("stellar-capabilities", help="Muestra qué dominios soporta el MCP actual"); sc.add_argument("--target", default="."); sc.set_defaults(func=cmd_stellar_capabilities)
     sa = sub.add_parser("stellar-adopt", help="Crea el proyecto en StellarCode y lo vincula localmente"); sa.add_argument("--target", default="."); sa.add_argument("--client-id", type=int); sa.add_argument("--description"); sa.add_argument("--force", action="store_true"); sa.set_defaults(func=cmd_stellar_adopt)
     sy = sub.add_parser("stellar-sync", help="Sincroniza discovery usando capacidades MCP disponibles"); sy.add_argument("--target", default="."); sy.add_argument("--dry-run", action="store_true"); sy.add_argument("--no-audit", action="store_true"); sy.set_defaults(func=cmd_stellar_sync)
-    tm = sub.add_parser("time", help="Time tracking obligatorio a través de StellarCode MCP"); tm.add_argument("action", choices=["start","stop","list","summary","create","correct"]); tm.add_argument("--target", default="."); tm.add_argument("--task-id", type=int); tm.add_argument("--entry-id", type=int); tm.add_argument("--minutes", type=int); tm.add_argument("--category", default="development"); tm.add_argument("--description"); tm.add_argument("--reason"); tm.add_argument("--billable", action=argparse.BooleanOptionalAction, default=None); tm.set_defaults(func=cmd_time)
-    sb = sub.add_parser("stellar-bind", help="Vincula el proyecto local con StellarCode MCP"); sb.add_argument("--target", default="."); sb.add_argument("--project-id", type=int, required=True); sb.add_argument("--url", default="https://api.stellarcodelabs.lat/mcp"); sb.add_argument("--token-env", default="STELLARCODE_TOKEN"); sb.set_defaults(func=cmd_stellar_bind)
+    tm = sub.add_parser("time", help="Time tracking obligatorio a través de StellarCode MCP"); tm.add_argument("action", choices=["start","stop","list","summary","create","correct"]); tm.add_argument("--target", default="."); tm.add_argument("--task-id", type=int); tm.add_argument("--session-key", help="Clave del cronómetro, igual en start y stop (por defecto, la sesión de Claude; \"\" no envía clave)"); tm.add_argument("--entry-id", type=int); tm.add_argument("--minutes", type=int); tm.add_argument("--category", default="development"); tm.add_argument("--description"); tm.add_argument("--reason"); tm.add_argument("--billable", action=argparse.BooleanOptionalAction, default=None); tm.set_defaults(func=cmd_time)
+    sb = sub.add_parser("stellar-bind", help="Vincula el proyecto local con StellarCode MCP"); sb.add_argument("--target", default="."); sb.add_argument("--project-id", type=int, required=True); sb.add_argument("--url", default=DEFAULT_MCP_URL); sb.add_argument("--token-env", default="STELLARCODE_TOKEN"); sb.set_defaults(func=cmd_stellar_bind)
     ss = sub.add_parser("stellar-status", help="Muestra identidad y permisos efectivos en StellarCode"); ss.add_argument("--target", default="."); ss.set_defaults(func=cmd_stellar_status)
     sp = sub.add_parser("stellar-projects", help="Lista proyectos accesibles al usuario StellarCode"); sp.add_argument("--target", default="."); sp.set_defaults(func=cmd_stellar_projects)
     rl = sub.add_parser("roles", help="Lista roles y permisos de proyecto"); rl.add_argument("--target", default="."); rl.set_defaults(func=cmd_roles)
@@ -1022,8 +1062,8 @@ def build_parser() -> argparse.ArgumentParser:
     lg = sub.add_parser("stellar-login", help="Inicia sesión en StellarCode aprobando en la web (Google/GitHub/correo)")
     lg.add_argument("--target", default=".")
     lg.add_argument("--api", help="Base de la API (por defecto deriva de stellarcode.mcp_url)")
-    lg.add_argument("--web", help="Base de la web para aprobar (por defecto https://app.stellarcodelabs.lat)")
-    lg.add_argument("--horas", type=int, default=24, help="Vida del token MCP (1-24 h)")
+    lg.add_argument("--web", help=f"Base de la web para aprobar (por defecto {DEFAULT_WEB_URL})")
+    lg.add_argument("--horas", type=int, default=MAX_HOURS, help=f"Vida del token MCP en horas (1-{MAX_HOURS}, por defecto {MAX_HOURS}; el servidor puede dar menos)")
     lg.add_argument("--nombre", help="Nombre del cliente que verá la web")
     lg.add_argument("--no-open", action="store_true", help="No abrir el navegador automáticamente")
     lg.add_argument("--no-wait", action="store_true", help="Solo genera el enlace y sale (para agentes); termina con --wait")

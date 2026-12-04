@@ -13,6 +13,7 @@ import threading
 import time
 from typing import Any, Callable
 
+from .domains import modern_url
 from .stellar import RATE_LIMIT_HINT, StellarError, is_rate_limited, parse_tool_result
 
 SleepFn = Callable[[float], None]
@@ -28,7 +29,7 @@ class McpSession:
 
     def __init__(self, url: str, token: str, client_name: str = "devflow-cli", *, retries: int = 3, backoff_s: float = 5.0,
                  min_interval_s: float = 0.0, call_timeout_s: float = 120.0, sleep: SleepFn = time.sleep):
-        self.url, self.token, self.client_name = url, token, client_name
+        self.url, self.token, self.client_name = modern_url(url), token, client_name
         self.retries, self.backoff_s, self.min_interval_s, self.call_timeout_s = retries, backoff_s, min_interval_s, call_timeout_s
         self._sleep = sleep
         self._loop: asyncio.AbstractEventLoop | None = None

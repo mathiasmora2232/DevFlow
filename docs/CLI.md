@@ -61,6 +61,31 @@ devflow trace
 devflow status
 ```
 
+## Cronómetros en paralelo
+
+`devflow time start|stop` envía a StellarCode una clave por sesión (`session_key`), igual al iniciar y al parar:
+
+- Dentro de Claude Code: el id de la sesión.
+- Con `--session-key CLAVE`: esa clave.
+- Sin ninguno de los dos: una clave fija por equipo, carpeta y tarea, con un aviso. Dos terminales en la misma tarea deben usar `--session-key` distintos.
+- `--session-key ""` no envía clave; sirve para parar un cronómetro iniciado con una versión anterior.
+
+Si el servidor no acepta `session_key`, no se envía. `delegar` y `orquestar` no inician cronómetros.
+
+## Registro local de tareas
+
+`devflow time start|stop`, `delegar` y `orquestar` añaden una línea JSON por inicio y fin de tarea a `~/.local/state/devflow/tareas.jsonl` (permisos 600):
+
+```json
+{"v":1,"ts":"2026-12-03T10:00:00-05:00","evento":"inicio","session_id":null,"cwd":"/ruta","project_id":6,"task_id":9,"titulo":"…"}
+```
+
+- `time`: `session_id` sale de `CLAUDE_CODE_SESSION_ID`; `titulo`, de `--description`; `cwd`, del proyecto. Se escribe antes de llamar a StellarCode: cuenta la orden local aunque el servidor la rechace.
+- `delegar`/`orquestar`: `cwd` es el worktree de la tarea, igual en `inicio` y `fin`. `session_id` también: con Claude Code es la sesión propia de la tarea (DevFlow la elige con `--session-id`); con otros agentes, la sesión que lanzó DevFlow.
+- `time stop` sin `--task-id` usa la única tarea abierta de esa sesión, proyecto y carpeta; si hay duda, `null`.
+- Lo que no se sabe va en `null` (también `session_id`): el panel lo cuenta como «sin sesión». Si el título es el propio prompt (`delegar` sin `--instructions`), `titulo` es `null`.
+- No hay evento si la tarea se omite. Si DevFlow muere de golpe puede faltar el `fin`. Un fallo al escribir no rompe el comando.
+
 ## Current audit mode
 
 v0.5 keeps a conservative **static audit**. It can score repository evidence, but it intentionally returns `N/A` or low confidence for things that require runtime proof.
@@ -121,7 +146,7 @@ devflow stellar-login --no-wait --json   # devuelve login_url + user_code; mostr
 devflow stellar-login --wait --timeout 540
 ```
 
-El login usa el flujo de aprobación de StellarCode (`/api/mcp-connect`): la persona entra en la web (Google, GitHub o correo + MFA) y aprueba; el CLI recibe un token MCP de ≤ 24 h guardado en `~/.devflow/stellar.env` (permisos 600, mismo formato que `npm run devflow:login` de StellarCode Studio). Solo administradores pueden aprobar.
+El login usa el flujo de aprobación de StellarCode (`/api/mcp-connect`): la persona entra en la web (Google, GitHub o correo + MFA) y aprueba; el CLI recibe un token MCP de hasta 336 h (2 semanas; el servidor puede dar menos y se muestra el valor real) guardado en `~/.devflow/stellar.env` (permisos 600, mismo formato que `npm run devflow:login` de StellarCode Studio). Solo administradores pueden aprobar.
 
 CI / service accounts siguen usando una variable de entorno, que tiene prioridad sobre la credencial local:
 

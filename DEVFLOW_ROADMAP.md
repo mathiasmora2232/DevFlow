@@ -512,7 +512,7 @@ Pendiente para completar rollout:
 
 - ejecutar migración de BD en el entorno real;
 - desplegar StellarCode MCP v2 a producción;
-- probar identidad real contra `api.stellarcodelabs.lat/mcp`;
+- probar identidad real contra `api.stellarcodestudio.com/mcp`;
 - validar roles con al menos owner/developer/viewer;
 - activar writes de forma controlada;
 - retirar shared secret legacy.

@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from .config import load_config
+from .domains import DEFAULT_MCP_URL, modern_url
 from .stellar_auth import load_credentials, resolve_token
 
 
@@ -97,7 +98,7 @@ async def _call_tool_async(url: str, token: str, tool: str, arguments: dict[str,
     }
 
     try:
-        async with streamablehttp_client(url, headers=headers) as streams:
+        async with streamablehttp_client(modern_url(url), headers=headers) as streams:
             read_stream, write_stream = streams[0], streams[1]
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
@@ -126,7 +127,7 @@ def bind_project(root: Path, project_id: int, mcp_url: str | None = None, token_
     cfg["stellarcode"] = {
         **cfg.get("stellarcode", {}),
         "enabled": True,
-        "mcp_url": mcp_url or cfg.get("stellarcode", {}).get("mcp_url") or "https://api.stellarcodelabs.lat/mcp",
+        "mcp_url": modern_url(mcp_url) or cfg.get("stellarcode", {}).get("mcp_url") or DEFAULT_MCP_URL,
         "project_id": int(project_id),
         "client_name": cfg.get("stellarcode", {}).get("client_name") or "devflow-cli",
         "auth": {
@@ -193,7 +194,7 @@ def write_stellar_snapshot(root: Path, payload: dict[str, Any]) -> Path:
     return path
 
 
-async def _list_tools_async(url: str, token: str, client_name: str) -> list[str]:
+async def _tool_schemas_async(url: str, token: str, client_name: str) -> dict[str, dict[str, Any]]:
     try:
         from mcp import ClientSession
         from mcp.client.streamable_http import streamablehttp_client
@@ -206,14 +207,24 @@ async def _list_tools_async(url: str, token: str, client_name: str) -> list[str]
         "X-Request-Id": f"devflow-{os.getpid()}-list-tools",
     }
     try:
-        async with streamablehttp_client(url, headers=headers) as streams:
+        async with streamablehttp_client(modern_url(url), headers=headers) as streams:
             read_stream, write_stream = streams[0], streams[1]
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
                 result = await session.list_tools()
     except Exception as exc:
         raise StellarError(f"StellarCode MCP list_tools failed: {exc}") from exc
-    return sorted(tool.name for tool in getattr(result, "tools", []) or [])
+    return {tool.name: getattr(tool, "inputSchema", None) or {} for tool in getattr(result, "tools", []) or []}
+
+
+async def _list_tools_async(url: str, token: str, client_name: str) -> list[str]:
+    return sorted(await _tool_schemas_async(url, token, client_name))
+
+
+def tool_schemas(root: Path, require_project: bool = False) -> dict[str, dict[str, Any]]:
+    """Tool name -> input schema, to send optional arguments only where the server accepts them."""
+    stellar = stellar_config(root, require_project=require_project)
+    return asyncio.run(_tool_schemas_async(stellar["mcp_url"], stellar_token(stellar), stellar.get("client_name") or "devflow-cli"))
 
 
 def list_tools(root: Path, require_project: bool = False, allow_disabled: bool = False) -> list[str]:
