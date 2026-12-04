@@ -61,6 +61,19 @@ devflow trace
 devflow status
 ```
 
+## Registro local de tareas
+
+`devflow time start|stop`, `delegar` y `orquestar` añaden una línea JSON por inicio y fin de tarea a `~/.local/state/devflow/tareas.jsonl` (permisos 600):
+
+```json
+{"v":1,"ts":"2026-12-03T10:00:00-05:00","evento":"inicio","session_id":null,"cwd":"/ruta","project_id":6,"task_id":9,"titulo":"…"}
+```
+
+- `time`: `session_id` sale de `CLAUDE_CODE_SESSION_ID`; `titulo`, de `--description`; `cwd`, del proyecto. Se escribe antes de llamar a StellarCode: cuenta la orden local aunque el servidor la rechace.
+- `delegar`/`orquestar`: `cwd` es el worktree de la tarea, igual en `inicio` y `fin`. En `inicio`, `session_id` es la sesión que lanzó DevFlow, si se conoce; en `fin`, la que devolvió el agente y, si no devolvió ninguna, la que lanzó DevFlow.
+- Lo que no se sabe va en `null`. Si el título es el propio prompt (`delegar` sin `--instructions`), `titulo` es `null`.
+- No hay evento si la tarea se omite. Si DevFlow muere de golpe puede faltar el `fin`. Un fallo al escribir no rompe el comando.
+
 ## Current audit mode
 
 v0.5 keeps a conservative **static audit**. It can score repository evidence, but it intentionally returns `N/A` or low confidence for things that require runtime proof.

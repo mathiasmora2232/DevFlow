@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 
 from . import __version__
+from . import task_log
 from .audit import audit_project
 from .config import build_config, load_config, save_config
 from .config_schema import CURRENT_SCHEMA_VERSION, config_summary, migrate_config_file, validate_config
@@ -111,7 +112,7 @@ def cmd_init(args) -> int:
             "budget": _ask("Perfil de presupuesto", "lean", ["lean","balanced","flexible"]),
             "ownership": _ask("Propiedad", "internal", ["internal","external_client"]),
             "engagement": _ask("Tipo de trabajo", infer_engagement(root, detected), ["greenfield","migration","refactor","modernization","maintenance","audit_only"]),
-            "backend": _ask("Backend", detected.get("backend", "none"), ["fastapi","go","nodejs","quarkus","php","none","other"]),
+            "backend": _ask("Backend", detected.get("backend", "none"), ["fastapi","go","nodejs","quarkus","php","rust","none","other"]),
             "frontend": _ask("Frontend", detected.get("frontend", "none"), ["angular","nextjs","react","javascript","none","other"]),
             "database": _ask("Base de datos", detected.get("database", "none"), ["postgresql","mariadb","sqlite","none","other"]),
             "edge": _ask("Edge", "cloudflare" if "cloudflare" in detected.get("infra",[]) else "none", ["cloudflare","none","other"]),
@@ -399,6 +400,10 @@ def cmd_stellar_sync(args) -> int:
 
 def cmd_time(args) -> int:
     root = _target(args.target)
+    if args.action in {"start", "stop"}:
+        # Before talking to StellarCode: the local record must exist even if the server or token fails.
+        task_log.record("inicio" if args.action == "start" else "fin", cwd=root, project_id=task_log.local_project_id(root),
+                        task_id=args.task_id, titulo=args.description, session_id=task_log.env_session_id())
     try:
         stellar = stellar_config(root)
         project_id = int(stellar["project_id"])

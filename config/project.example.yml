@@ -75,7 +75,7 @@ approvals:
 
 stellarcode:
   enabled: false
-  mcp_url: "https://api.stellarcodelabs.lat/mcp"
+  mcp_url: "https://api.stellarcodestudio.com/mcp"
   project_id:
   client_name: "devflow-cli"
   auth:

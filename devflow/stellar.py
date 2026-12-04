@@ -126,7 +126,7 @@ def bind_project(root: Path, project_id: int, mcp_url: str | None = None, token_
     cfg["stellarcode"] = {
         **cfg.get("stellarcode", {}),
         "enabled": True,
-        "mcp_url": mcp_url or cfg.get("stellarcode", {}).get("mcp_url") or "https://api.stellarcodelabs.lat/mcp",
+        "mcp_url": mcp_url or cfg.get("stellarcode", {}).get("mcp_url") or "https://api.stellarcodestudio.com/mcp",
         "project_id": int(project_id),
         "client_name": cfg.get("stellarcode", {}).get("client_name") or "devflow-cli",
         "auth": {

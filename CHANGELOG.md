@@ -4,6 +4,20 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Added
+
+- Local task log `~/.local/state/devflow/tareas.jsonl` (0600): `devflow time start/stop`, `delegar` and `orquestar` append one JSON line per task start/end to attribute spend per task. No prompts or secrets; works without StellarCode; a write failure never breaks the command.
+- Stack detection: Rust (`Cargo.toml`), Node servers without a framework, plain static frontends and `Containerfile`.
+
+### Changed
+
+- Default MCP URL for new configs is `https://api.stellarcodestudio.com/mcp`.
+
+### Fixed
+
+- Stack detection skips directories ignored by git, so other projects stored inside (e.g. `data/`) no longer define the stack.
+- A failed Claude Code task keeps its `session_id`.
+
 ## [0.5.2] - 2026-12-02
 
 ### Added

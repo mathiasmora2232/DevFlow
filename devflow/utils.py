@@ -68,7 +68,7 @@ def iter_project_files(root: Path, max_file_bytes: int = 1_000_000) -> Iterable[
             except OSError:
                 continue
             if p.suffix.lower() in TEXT_SUFFIXES or name.startswith(".env") or name in {
-                "Dockerfile", "Makefile", "Procfile", "requirements.txt", "go.mod",
+                "Dockerfile", "Containerfile", "Makefile", "Procfile", "requirements.txt", "go.mod",
                 "package.json", "composer.json", "pom.xml", "gradlew", "mvnw",
             }:
                 yield p

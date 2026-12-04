@@ -59,6 +59,8 @@ def doctor_project(root: Path) -> dict:
         stack_tools += [("node", "Node.js runtime", True), ("npm", "Node package manager", False)]
     elif backend == "quarkus":
         stack_tools += [("java", "Java runtime", True), ("mvn", "Maven", False)]
+    elif backend == "rust":
+        stack_tools += [("cargo", "Rust toolchain", True)]
     elif backend == "php":
         stack_tools += [("php", "PHP runtime", True), ("composer", "Composer", False)]
 

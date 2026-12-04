@@ -51,7 +51,7 @@ DEFAULT_CONFIG = {
     },
     "stellarcode": {
         "enabled": False,
-        "mcp_url": "https://api.stellarcodelabs.lat/mcp",
+        "mcp_url": "https://api.stellarcodestudio.com/mcp",
         "project_id": None,
         "client_name": "devflow-cli",
         "auth": {"mode": "bearer", "token_env": "STELLARCODE_TOKEN"},

@@ -120,7 +120,9 @@ class ClaudeCodeAdapter(_CliAdapter):
         if proc.returncode != 0 or data.get("is_error"):
             if not (proc.stderr or "").strip() and output:
                 proc = subprocess.CompletedProcess(proc.args, proc.returncode or 1, proc.stdout, output)
-            return self._fail_from_proc(proc, duration, output)
+            failure = self._fail_from_proc(proc, duration, output)
+            failure.session_id = data.get("session_id")  # a failed session also spends
+            return failure
         return AgentResult(
             ok=True, provider=self.id, output=clip(output), report=parse_report(output), duration_s=duration,
             cost_usd=data.get("total_cost_usd"), session_id=data.get("session_id"),
