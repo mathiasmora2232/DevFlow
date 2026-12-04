@@ -134,7 +134,7 @@ devflow stellar-login --no-wait --json   # devuelve login_url + user_code; mostr
 devflow stellar-login --wait --timeout 540
 ```
 
-El login usa el flujo de aprobación de StellarCode (`/api/mcp-connect`): la persona entra en la web (Google, GitHub o correo + MFA) y aprueba; el CLI recibe un token MCP de ≤ 24 h guardado en `~/.devflow/stellar.env` (permisos 600, mismo formato que `npm run devflow:login` de StellarCode Studio). Solo administradores pueden aprobar.
+El login usa el flujo de aprobación de StellarCode (`/api/mcp-connect`): la persona entra en la web (Google, GitHub o correo + MFA) y aprueba; el CLI recibe un token MCP de hasta 336 h (2 semanas; el servidor puede dar menos y se muestra el valor real) guardado en `~/.devflow/stellar.env` (permisos 600, mismo formato que `npm run devflow:login` de StellarCode Studio). Solo administradores pueden aprobar.
 
 CI / service accounts siguen usando una variable de entorno, que tiene prioridad sobre la credencial local:
 

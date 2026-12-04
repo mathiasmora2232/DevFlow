@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Any
 import yaml
 
+from .domains import DEFAULT_MCP_URL, modern_config
+
 from .config_schema import default_profile_for_stage
 from .utils import slugify
 
@@ -51,7 +53,7 @@ DEFAULT_CONFIG = {
     },
     "stellarcode": {
         "enabled": False,
-        "mcp_url": "https://api.stellarcodestudio.com/mcp",
+        "mcp_url": DEFAULT_MCP_URL,
         "project_id": None,
         "client_name": "devflow-cli",
         "auth": {"mode": "bearer", "token_env": "STELLARCODE_TOKEN"},
@@ -68,7 +70,7 @@ def load_config(root: Path) -> dict[str, Any]:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(data, dict):
         raise ValueError(".devflow.yml debe contener un objeto YAML")
-    return data
+    return modern_config(data, str(path))
 
 
 def save_config(root: Path, data: dict[str, Any], overwrite: bool = False) -> Path:

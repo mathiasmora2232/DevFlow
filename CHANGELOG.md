@@ -11,7 +11,8 @@ All notable changes to DevFlow. Format: [Keep a Changelog](https://keepachangelo
 
 ### Changed
 
-- Default MCP URL for new configs is `https://api.stellarcodestudio.com/mcp`.
+- StellarCode defaults (MCP, API, web) use `stellarcodestudio.com`. Old-domain URLs in `.devflow.yml`, flags, environment or stored credentials are replaced before any request, so the token never reaches the old domain; `.devflow.yml` prints a warning.
+- `stellar-login --horas`: default and maximum are now 336 (two weeks). The lifetime granted by the server is the one stored and shown.
 
 ### Fixed
 

@@ -30,7 +30,7 @@ CI / service accounts: exportar `STELLARCODE_TOKEN` (o la variable de `stellarco
 | Mensaje | Acción |
 |---|---|
 | `Not logged in to StellarCode` | protocolo `stellar-login` |
-| `StellarCode session expired` | protocolo `stellar-login` (el token dura ≤ 24 h) |
+| `StellarCode session expired` | protocolo `stellar-login` (el token dura hasta 336 h; el servidor puede dar menos) |
 | `401`/`403` en una tool MCP con sesión válida | falta de permiso RBAC: informar, no reintentar |
 
 ## Uso

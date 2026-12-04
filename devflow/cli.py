@@ -28,7 +28,8 @@ from .scoring import weighted_score, evidence_confidence
 from .stackfit import evaluate_stack_fit
 from .trace import ensure_ops, sync_trace, next_work_id, add_work
 from .stellar import (StellarError, adopt_project, bind_project, call_tool as stellar_call_tool, capability_matrix, choose_next_task, discovery_sync_plan, list_tools as stellar_list_tools, stellar_config, sync_discovery, write_stellar_snapshot)
-from .stellar_auth import (StellarAuthError, api_base_from_mcp_url, auth_status, clear_credentials, default_urls, load_pending, public_ticket, start_login, wait_for_approval)
+from .domains import DEFAULT_MCP_URL, modern_url
+from .stellar_auth import (DEFAULT_WEB_URL, MAX_HOURS, StellarAuthError, api_base_from_mcp_url, auth_status, clear_credentials, default_urls, load_pending, public_ticket, start_login, wait_for_approval)
 from .utils import slugify
 from .agents.cli import register as register_agent_commands, register_chat
 from .agents.mcp_server import register_mcp_server
@@ -769,7 +770,7 @@ def _login_endpoints(args, root: Path) -> tuple[str, str]:
     stellar = cfg.get("stellarcode") or {}
     api = args.api or api_base_from_mcp_url(stellar.get("mcp_url")) or api_default
     web = args.web or stellar.get("web_url") or web_default
-    return api.rstrip("/"), web.rstrip("/")
+    return modern_url(api).rstrip("/"), modern_url(web).rstrip("/")
 
 
 def _print_login_ticket(ticket: dict, *, waiting: bool) -> None:
@@ -794,6 +795,8 @@ def _finish_login(args, root: Path, result: dict) -> int:
         return 7
     if not args.json:
         print(f"Conectado a StellarCode. Token MCP válido {result['expires_in_hours']:g} h (vence {result['expires_at']}).")
+        if result.get("requested_hours") and result["expires_in_hours"] < result["requested_hours"]:
+            print(f"Pediste {result['requested_hours']} h; el servidor dio {result['expires_in_hours']:g} h.")
         print(f"Escrituras: {'habilitadas' if result.get('writes_enabled') else 'solo lectura'}")
         print(f"Credencial local: {result['credentials_path']} (fuera del repo, permisos 600)")
     if args.project_id:
@@ -945,7 +948,7 @@ def cmd_inicio(args) -> int:
 
     print("\n".join(lines))
     if args.login and not status["authenticated"] and not args.hook:
-        login_args = argparse.Namespace(target=str(root), api=None, web=None, horas=24, nombre=None, no_open=False,
+        login_args = argparse.Namespace(target=str(root), api=None, web=None, horas=MAX_HOURS, nombre=None, no_open=False,
                                         no_wait=False, wait=False, json=False, dev=False, project_id=None, timeout=None)
         return cmd_stellar_login(login_args)
     return 0
@@ -1012,7 +1015,7 @@ def build_parser() -> argparse.ArgumentParser:
     sa = sub.add_parser("stellar-adopt", help="Crea el proyecto en StellarCode y lo vincula localmente"); sa.add_argument("--target", default="."); sa.add_argument("--client-id", type=int); sa.add_argument("--description"); sa.add_argument("--force", action="store_true"); sa.set_defaults(func=cmd_stellar_adopt)
     sy = sub.add_parser("stellar-sync", help="Sincroniza discovery usando capacidades MCP disponibles"); sy.add_argument("--target", default="."); sy.add_argument("--dry-run", action="store_true"); sy.add_argument("--no-audit", action="store_true"); sy.set_defaults(func=cmd_stellar_sync)
     tm = sub.add_parser("time", help="Time tracking obligatorio a través de StellarCode MCP"); tm.add_argument("action", choices=["start","stop","list","summary","create","correct"]); tm.add_argument("--target", default="."); tm.add_argument("--task-id", type=int); tm.add_argument("--entry-id", type=int); tm.add_argument("--minutes", type=int); tm.add_argument("--category", default="development"); tm.add_argument("--description"); tm.add_argument("--reason"); tm.add_argument("--billable", action=argparse.BooleanOptionalAction, default=None); tm.set_defaults(func=cmd_time)
-    sb = sub.add_parser("stellar-bind", help="Vincula el proyecto local con StellarCode MCP"); sb.add_argument("--target", default="."); sb.add_argument("--project-id", type=int, required=True); sb.add_argument("--url", default="https://api.stellarcodelabs.lat/mcp"); sb.add_argument("--token-env", default="STELLARCODE_TOKEN"); sb.set_defaults(func=cmd_stellar_bind)
+    sb = sub.add_parser("stellar-bind", help="Vincula el proyecto local con StellarCode MCP"); sb.add_argument("--target", default="."); sb.add_argument("--project-id", type=int, required=True); sb.add_argument("--url", default=DEFAULT_MCP_URL); sb.add_argument("--token-env", default="STELLARCODE_TOKEN"); sb.set_defaults(func=cmd_stellar_bind)
     ss = sub.add_parser("stellar-status", help="Muestra identidad y permisos efectivos en StellarCode"); ss.add_argument("--target", default="."); ss.set_defaults(func=cmd_stellar_status)
     sp = sub.add_parser("stellar-projects", help="Lista proyectos accesibles al usuario StellarCode"); sp.add_argument("--target", default="."); sp.set_defaults(func=cmd_stellar_projects)
     rl = sub.add_parser("roles", help="Lista roles y permisos de proyecto"); rl.add_argument("--target", default="."); rl.set_defaults(func=cmd_roles)
@@ -1027,8 +1030,8 @@ def build_parser() -> argparse.ArgumentParser:
     lg = sub.add_parser("stellar-login", help="Inicia sesión en StellarCode aprobando en la web (Google/GitHub/correo)")
     lg.add_argument("--target", default=".")
     lg.add_argument("--api", help="Base de la API (por defecto deriva de stellarcode.mcp_url)")
-    lg.add_argument("--web", help="Base de la web para aprobar (por defecto https://app.stellarcodelabs.lat)")
-    lg.add_argument("--horas", type=int, default=24, help="Vida del token MCP (1-24 h)")
+    lg.add_argument("--web", help=f"Base de la web para aprobar (por defecto {DEFAULT_WEB_URL})")
+    lg.add_argument("--horas", type=int, default=MAX_HOURS, help=f"Vida del token MCP en horas (1-{MAX_HOURS}, por defecto {MAX_HOURS}; el servidor puede dar menos)")
     lg.add_argument("--nombre", help="Nombre del cliente que verá la web")
     lg.add_argument("--no-open", action="store_true", help="No abrir el navegador automáticamente")
     lg.add_argument("--no-wait", action="store_true", help="Solo genera el enlace y sale (para agentes); termina con --wait")

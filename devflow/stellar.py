@@ -9,6 +9,7 @@ from typing import Any
 import yaml
 
 from .config import load_config
+from .domains import DEFAULT_MCP_URL, modern_url
 from .stellar_auth import load_credentials, resolve_token
 
 
@@ -97,7 +98,7 @@ async def _call_tool_async(url: str, token: str, tool: str, arguments: dict[str,
     }
 
     try:
-        async with streamablehttp_client(url, headers=headers) as streams:
+        async with streamablehttp_client(modern_url(url), headers=headers) as streams:
             read_stream, write_stream = streams[0], streams[1]
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
@@ -126,7 +127,7 @@ def bind_project(root: Path, project_id: int, mcp_url: str | None = None, token_
     cfg["stellarcode"] = {
         **cfg.get("stellarcode", {}),
         "enabled": True,
-        "mcp_url": mcp_url or cfg.get("stellarcode", {}).get("mcp_url") or "https://api.stellarcodestudio.com/mcp",
+        "mcp_url": modern_url(mcp_url) or cfg.get("stellarcode", {}).get("mcp_url") or DEFAULT_MCP_URL,
         "project_id": int(project_id),
         "client_name": cfg.get("stellarcode", {}).get("client_name") or "devflow-cli",
         "auth": {
@@ -206,7 +207,7 @@ async def _list_tools_async(url: str, token: str, client_name: str) -> list[str]
         "X-Request-Id": f"devflow-{os.getpid()}-list-tools",
     }
     try:
-        async with streamablehttp_client(url, headers=headers) as streams:
+        async with streamablehttp_client(modern_url(url), headers=headers) as streams:
             read_stream, write_stream = streams[0], streams[1]
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
