@@ -92,12 +92,16 @@ class ClaudeCodeAdapter(_CliAdapter):
     default_command = "claude"
     caps = {CAP_CHAT, CAP_PLAN, CAP_CODE_EDIT, CAP_CODE_RUN, CAP_SESSION}
 
-    def build_command(self, *, read_only: bool = False, session_id: str | None = None) -> list[str]:
+    accepts_new_session = True  # the caller may choose the id of a new session
+
+    def build_command(self, *, read_only: bool = False, session_id: str | None = None, new_session_id: str | None = None) -> list[str]:
         cmd = [self._binary() or self.command, "-p", "--output-format", "json"]
         mode = "plan" if read_only else (self.cfg.get("permission_mode") or "acceptEdits")
         cmd += ["--permission-mode", str(mode)]
         if session_id:
             cmd += ["--resume", str(session_id)]
+        elif new_session_id:
+            cmd += ["--session-id", new_session_id]
         if self.model:
             cmd += ["--model", str(self.model)]
         tools = self.cfg.get("allowed_tools") or []
@@ -106,8 +110,9 @@ class ClaudeCodeAdapter(_CliAdapter):
         return cmd
 
     def run(self, prompt: str, workdir: Path, *, timeout_s: int | None = None, read_only: bool = False,
-            session_id: str | None = None) -> AgentResult:
-        proc, failed, duration = self._exec(self.build_command(read_only=read_only, session_id=session_id), workdir, prompt, timeout_s)
+            session_id: str | None = None, new_session_id: str | None = None) -> AgentResult:
+        cmd = self.build_command(read_only=read_only, session_id=session_id, new_session_id=new_session_id)
+        proc, failed, duration = self._exec(cmd, workdir, prompt, timeout_s)
         if failed:
             return failed
         assert proc is not None

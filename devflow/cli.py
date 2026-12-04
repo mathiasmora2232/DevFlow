@@ -403,8 +403,10 @@ def cmd_time(args) -> int:
     root = _target(args.target)
     if args.action in {"start", "stop"}:
         # Before talking to StellarCode: the local record must exist even if the server or token fails.
-        task_log.record("inicio" if args.action == "start" else "fin", cwd=root, project_id=task_log.local_project_id(root),
-                        task_id=args.task_id, titulo=args.description, session_id=task_log.env_session_id())
+        project, session, task = task_log.local_project_id(root), task_log.env_session_id(), args.task_id
+        if args.action == "stop" and task is None:
+            task = task_log.open_task(cwd=root, project_id=project, session_id=session)
+        task_log.record("inicio" if args.action == "start" else "fin", cwd=root, project_id=project, task_id=task, titulo=args.description, session_id=session)
     try:
         stellar = stellar_config(root)
         project_id = int(stellar["project_id"])

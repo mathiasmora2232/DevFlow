@@ -56,3 +56,21 @@ def record(evento: str, *, cwd: Path | str, project_id: int | None = None, task_
             os.close(fd)
     except Exception:
         return False
+
+
+def open_task(*, cwd: Path | str, project_id: int | None, session_id: str | None) -> int | None:
+    """task_id of the only task started and not ended here (same session, project and folder); None if unclear."""
+    try:
+        opened: set[int] = set()
+        for line in log_path().read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(e, dict) or (e.get("session_id"), e.get("project_id"), e.get("cwd")) != (session_id, project_id, str(cwd)):
+                continue
+            if isinstance(e.get("task_id"), int):
+                (opened.add if e.get("evento") == "inicio" else opened.discard)(e["task_id"])
+        return opened.pop() if len(opened) == 1 else None
+    except Exception:
+        return None

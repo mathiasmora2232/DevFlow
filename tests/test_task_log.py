@@ -60,6 +60,7 @@ class Agent:
         return {"code.edit", "chat"}
 
     def run(self, prompt, workdir, **kw):
+        self.kw = kw
         if self.exc:
             raise self.exc
         return AgentResult(ok=True, provider="fake", output="ok", session_id=self.session)
@@ -71,10 +72,11 @@ def _execute(repo, agent, title="Título", instructions="PROMPT"):  # noqa: F811
     return orch.execute(orch.new_run("g", mode="delegate"), [t], stellar_task_ids={"t1": 9})
 
 
-def test_orchestrator_logs_adapter_session(repo, task_log_file):  # noqa: F811
-    run = _execute(repo, Agent("s-child"))
+def test_orchestrator_pairs_start_and_end(repo, task_log_file, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s-parent")
+    run = _execute(repo, Agent())
     start, end = _lines(task_log_file)
-    assert (start["evento"], start["session_id"], end["evento"], end["session_id"]) == ("inicio", None, "fin", "s-child")
+    assert (start["evento"], start["session_id"], end["evento"], end["session_id"]) == ("inicio", "s-parent", "fin", "s-parent")
     assert start["cwd"] == end["cwd"] == run["tasks"][0]["worktree"] and end["task_id"] == 9 and end["titulo"] == "Título"
     assert "PROMPT" not in task_log_file.read_text()
 
@@ -97,3 +99,28 @@ def test_claude_failure_keeps_session(tmp_path):
     script.chmod(0o755)
     res = ClaudeCodeAdapter("claude", {"type": "claude_code", "command": str(script)}).run("p", tmp_path)
     assert not res.ok and res.session_id == "s-f"
+
+
+def test_claude_task_uses_its_own_session(repo, task_log_file, monkeypatch):  # noqa: F811
+    from devflow.agents.adapters import ClaudeCodeAdapter
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s-parent")
+    agent = Agent()
+    agent.accepts_new_session = True
+    _execute(repo, agent)
+    start, end = _lines(task_log_file)
+    assert start["session_id"] == end["session_id"] == agent.kw["new_session_id"] != "s-parent"
+    cmd = ClaudeCodeAdapter("c", {}).build_command(new_session_id="u-1")
+    assert cmd[cmd.index("--session-id") + 1] == "u-1"
+    assert "--session-id" not in ClaudeCodeAdapter("c", {}).build_command(session_id="r", new_session_id="u-1")
+
+
+def test_stop_without_task_closes_the_only_open_task(tmp_path, task_log_file):
+    where = {"cwd": tmp_path, "project_id": 6, "session_id": None}
+    assert task_log.open_task(**where) is None
+    task_log.record("inicio", task_id=9, **where)
+    assert task_log.open_task(**where) == 9
+    assert task_log.open_task(**{**where, "session_id": "other"}) is None
+    task_log.record("inicio", task_id=10, **where)
+    assert task_log.open_task(**where) is None  # ambiguous: not guessed
+    task_log.record("fin", task_id=10, **where)
+    assert task_log.open_task(**where) == 9

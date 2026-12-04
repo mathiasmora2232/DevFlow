@@ -70,8 +70,9 @@ devflow status
 ```
 
 - `time`: `session_id` sale de `CLAUDE_CODE_SESSION_ID`; `titulo`, de `--description`; `cwd`, del proyecto. Se escribe antes de llamar a StellarCode: cuenta la orden local aunque el servidor la rechace.
-- `delegar`/`orquestar`: `cwd` es el worktree de la tarea, igual en `inicio` y `fin`. En `inicio`, `session_id` es la sesión que lanzó DevFlow, si se conoce; en `fin`, la que devolvió el agente y, si no devolvió ninguna, la que lanzó DevFlow.
-- Lo que no se sabe va en `null`. Si el título es el propio prompt (`delegar` sin `--instructions`), `titulo` es `null`.
+- `delegar`/`orquestar`: `cwd` es el worktree de la tarea, igual en `inicio` y `fin`. `session_id` también: con Claude Code es la sesión propia de la tarea (DevFlow la elige con `--session-id`); con otros agentes, la sesión que lanzó DevFlow.
+- `time stop` sin `--task-id` usa la única tarea abierta de esa sesión, proyecto y carpeta; si hay duda, `null`.
+- Lo que no se sabe va en `null` (también `session_id`): el panel lo cuenta como «sin sesión». Si el título es el propio prompt (`delegar` sin `--instructions`), `titulo` es `null`.
 - No hay evento si la tarea se omite. Si DevFlow muere de golpe puede faltar el `fin`. Un fallo al escribir no rompe el comando.
 
 ## Current audit mode
